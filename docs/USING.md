@@ -128,12 +128,19 @@ cannot check):
   the raw translation agree, merge them into the final text directly.
   If they conflict, use the explanation to decide which one is closer
   to the real meaning, and start from that one.
-- **A base is not a copy — but don't rewrite for its own sake.** Start
-  from the best candidate, then fix only real defects: stiff
-  word-by-word phrasing, English word order, broken tone. If a
-  candidate already reads like a native writer and is faithful, use it
-  as-is. Every needless rewrite is a chance to make the text worse.
-  Faithfulness to the source beats any reference. If both candidates
+- **Copy-first: the reference is the default final text.** Start from
+  Doubao's best candidate (译文 first, else the raw translation) and
+  submit it as-is — applying only the required term substitutions —
+  unless it has a defect from this closed list: mistranslation of the
+  source, a grammar or readability bug (e.g. a garden-path reading),
+  broken register or tone, or a restructure the term rules force.
+  Rewrite only to fix a defect from that list, and only as much as the
+  fix needs. Every deviation must name the defect it fixes.
+- **Self-check before submit.** Re-read your final text next to the
+  reference. If you cannot name the defect your rewrite fixes, submit
+  the reference text instead. The final must never be worse than the
+  reference; when in doubt, the reference wins.
+- Faithfulness to the source beats any reference. If both candidates
   are wrong, drop them and translate yourself.
 - **One sentence in, one sentence out.** Do not move content between
   sentences, do not merge or split ids. (The CLI enforces this: ids
