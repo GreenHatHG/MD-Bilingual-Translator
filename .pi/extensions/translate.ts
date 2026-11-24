@@ -157,7 +157,9 @@ export default function translateExtension(pi: ExtensionAPI) {
       name,
       label: name,
       description,
-      parameters: params,
+      // 必须是 Type.Object —— 裸对象没有 type/properties 包裹，序列化后
+      // schema 变成 properties:{} ，模型的 inputMd 会被校验层丢弃（undefined）
+      parameters: Type.Object(params),
       async execute(_toolCallId, params, signal) {
         if (latch.tripped) return result(refused(), true);
         try {
