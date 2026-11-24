@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { ackOf, validateBlock, blockDone } from "../src/arbitrate.js";
 import type { DoubaoResult } from "../src/doubao.js";
 
-const ref: DoubaoResult = { translation: "译文甲", explanation: "注" };
+const ref: DoubaoResult = {
+  translation: "你好 ⟦0⟧ 世界。这里使用 subagents。把占位符写丢了",
+  explanation: "解释：这里不是子代理，而是 subagent；占位符写丢了要补回",
+};
 const sentences = [
   { id: 1, text: "Hello ⟦0⟧ world. " },
   { id: 2, text: "Use subagents here. " },
@@ -27,7 +30,7 @@ test("correct submission passes validation", () => {
 test("wrong ack is rejected", () => {
   const problems = validateBlock({
     code: "004", sentences, refs, termHits: {},
-    submitted: { "1": { text: "你好 ⟦0⟧ 世界。", ack: "deadbeef" }, "2": { text: "x", ack: ackOf(ref.translation) } },
+    submitted: { "1": { text: "你好 ⟦0⟧ 世界。", ack: "deadbeef" }, "2": { text: "这里使用 subagents。", ack: ackOf(ref.translation) } },
   });
   assert.equal(problems.length, 1);
   assert.match(problems[0]!.reason, /ack mismatch/);
@@ -45,7 +48,7 @@ test("missing or extra sentence ids are rejected", () => {
 test("placeholder mismatch is rejected", () => {
   const problems = validateBlock({
     code: "004", sentences, refs, termHits: {},
-    submitted: { "1": { text: "把占位符写丢了", ack: ackOf(ref.translation) }, "2": { text: "x", ack: ackOf(ref.translation) } },
+    submitted: { "1": { text: "把占位符写丢了", ack: ackOf(ref.translation) }, "2": { text: "这里使用 subagents。", ack: ackOf(ref.translation) } },
   });
   assert.equal(problems.length, 1);
   assert.match(problems[0]!.reason, /Placeholder mismatch/);
@@ -59,6 +62,49 @@ test("term word dropped from translation is rejected", () => {
   });
   assert.equal(problems.length, 1);
   assert.match(problems[0]!.reason, /terms.json word not kept/);
+});
+
+test("word invented outside the Doubao pool is rejected", () => {
+  const problems = validateBlock({
+    code: "004", sentences, refs, termHits: {},
+    submitted: { "1": { text: "你好 ⟦0⟧ 世界。", ack: ackOf(ref.translation) }, "2": { text: "这里使用了神秘代码和 Blorptool。", ack: ackOf(ref.translation) } },
+  });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0]!.reason, /no source in the Doubao translation\/explanation/);
+  assert.match(problems[0]!.reason, /神秘|代码|Blorptool/);
+});
+
+test("word found only in the explanation is accepted", () => {
+  const ref2: DoubaoResult = { translation: "这里使用 subagents。", explanation: "说明：这里不是子代理，是 subagent" };
+  const refs2 = { 1: ref, 2: ref2 };
+  const problems = validateBlock({
+    code: "004", sentences, refs: refs2, termHits: {},
+    submitted: { "1": { text: "你好 ⟦0⟧ 世界。", ack: ackOf(ref.translation) }, "2": { text: "这里使用子代理。", ack: ackOf(ref2.translation) } },
+  });
+  assert.deepEqual(problems, []);
+});
+
+test("markdown, placeholders, punctuation, term-hit forms and source names are exempt", () => {
+  // pool 故意不含这些英文词。subagents/Claude 双保险（源文也救得了），
+  // 连字符词形只有 termHits 豁免能救 —— 删任一豁免本测试都必须变红。
+  const ref2: DoubaoResult = { translation: "这里使用。运行。", explanation: "说明" };
+  const s2 = [
+    { id: 1, text: "Hello ⟦0⟧ world. " },
+    { id: 2, text: "Use subagents here. " },
+    { id: 3, text: "Claude runs the loop. " },
+    { id: 4, text: "The orchestrator-subagent pattern works. " },
+  ];
+  const problems = validateBlock({
+    code: "004", sentences: s2, refs: { 1: ref, 2: ref2, 3: ref2, 4: ref2 },
+    termHits: { 2: ["subagents"], 4: ["orchestrator-subagent"] },
+    submitted: {
+      "1": { text: "**你好** ⟦0⟧ 世界。", ack: ackOf(ref.translation) },
+      "2": { text: "这里使用 subagents。", ack: ackOf(ref2.translation) },
+      "3": { text: "Claude 运行。", ack: ackOf(ref2.translation) },
+      "4": { text: "orchestrator-subagent 运行。", ack: ackOf(ref2.translation) },
+    },
+  });
+  assert.deepEqual(problems, []);
 });
 
 test("blockDone requires every sentence non-empty", () => {

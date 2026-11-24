@@ -98,10 +98,10 @@ npx tsx src/cli.ts arbitrate next input.md [--batch N]
 - The payload carries `text`, `ack`, `termHits` — it does NOT inline the
   Doubao refs (they bloat stdout past pi's output guard). Read refs from
   `artifacts/state.json` → `blocks[]` (find the entry whose `code` matches) → `.refs.<sentenceId>`.
-- For each sentence in the payload: translate `text`, echo `ack`
-  unchanged, and keep every `termHits` word form untranslated in
-  `text`. One sentence in, one sentence out — do not merge, split, or
-  move content between ids.
+- For each sentence in the payload: compose the translation of `text`
+  from the Doubao refs, echo `ack` unchanged, and keep every `termHits`
+  word form untranslated in `text`. One sentence in, one sentence out —
+  do not merge, split, or move content between ids.
 - Write a payload file `{"<code>": {"<sentenceId>": {"text": "…",
   "ack": "…"}}}` for exactly the batch you received, then run:
 
@@ -113,35 +113,40 @@ npx tsx src/cli.ts arbitrate submit <payload.json>
 - Exit 2 = rejected with a per-sentence `problems` list; nothing is
   merged. Fix exactly those sentences and resubmit.
 
-How to use the two Doubao results (this is the judgment part the CLI
-cannot check):
+How to use the two Doubao results — **composition, not invention**:
 
-- **Read the explanation first.** It often contains Doubao's own
-  polished translation (look for a "翻译" / "译文" section). That one is
-  usually the best base: Doubao refined it against the context, so it
-  beats the raw translation.
-- **No 译文 section? Still mine it.** The word notes and sense
-  disambiguation ("X 这里不是 A，而是 B") are exactly the traps to avoid;
-  use them to fix word choices and phrasing even when no ready
-  translation is offered.
-- **Compare the two candidates.** If the explanation's translation and
-  the raw translation agree, merge them into the final text directly.
-  If they conflict, use the explanation to decide which one is closer
-  to the real meaning, and start from that one.
-- **Copy-first: the reference is the default final text.** Start from
-  Doubao's best candidate (译文 first, else the raw translation) and
-  submit it as-is — applying only the required term substitutions —
-  unless it has a defect from this closed list: mistranslation of the
-  source, a grammar or readability bug (e.g. a garden-path reading),
-  broken register or tone, or a restructure the term rules force.
-  Rewrite only to fix a defect from that list, and only as much as the
-  fix needs. Every deviation must name the defect it fixes.
-- **Self-check before submit.** Re-read your final text next to the
-  reference. If you cannot name the defect your rewrite fixes, submit
-  the reference text instead. The final must never be worse than the
-  reference; when in doubt, the reference wins.
-- Faithfulness to the source beats any reference. If both candidates
-  are wrong, drop them and translate yourself.
+**Every word in your final text must come from Doubao's two outputs for
+that sentence: the raw translation (`translation`) and the explanation
+(`explanation`). You are the matchmaker: you pick words from this pool
+and assemble them. You never use a word that appears in neither.**
+The CLI enforces this at `arbitrate submit`: exit 2 lists every
+unsourced word, per sentence.
+
+- **The pool is both refs.** A word anywhere in the translation or the
+  explanation counts as sourced — including the explanation's own
+  翻译/译文 section, its word notes, and its sense disambiguation ("X
+  这里不是 A，而是 B"). You may take words from the explanation to
+  replace words of the raw translation, and the other way round.
+- **Read the explanation first.** It usually carries Doubao's own
+  polished translation (look for a "翻译" / "译文" section) plus the
+  word senses that tell you which candidate fits the real meaning.
+- **Free assembly.** You choose the order, the sentence splits, and how
+  the pieces join. What you may not do is introduce a word that appears
+  in neither ref.
+- **Connectives and notes follow the same rule.** You may add connective
+  words between sentences and a short `（注：…）` inside a sentence —
+  but only with words that appear in the refs. If the pool has no
+  suitable connective or note wording, add nothing.
+- **Terms and source names are the only non-Doubao words.** Word forms
+  the term rules force you to keep (the `termHits` list, plural and
+  variant forms included) and English names that appear in the source
+  sentence stay by rule; their source is the source text, not Doubao.
+- **Pool too thin or wrong? Re-fetch, never invent.** If the two refs
+  lack a word the sentence needs, or both candidates are wrong, re-run
+  `doubao <code>` for that block — every fetch is a fresh pool. If a
+  re-fetch still cannot give you what you need, report the sentence and
+  its refs to the user honestly instead of filling the gap with your own
+  words.
 - **One sentence in, one sentence out.** Do not move content between
   sentences, do not merge or split ids. (The CLI enforces this: ids
   must match the split exactly.)
@@ -186,7 +191,9 @@ simplified Chinese. Output JSON.
 - Translate sentence by sentence, one output id per input id. Joined in
   id order, the translations must read as one fluent text.
 - Inside a sentence you may split a long English sentence or reorder
-  clauses; between sentences you may add connective words.
+  clauses; between sentences you may add connective words. Connective
+  words must come from the Doubao refs of the sentence they follow
+  (see step 4 — the pool rule applies to them too).
 - Do not move content from one sentence into another. Do not merge or
   split ids.
 - Match register and tone: keep the original's casualness, emotional
@@ -218,7 +225,8 @@ simplified Chinese. Output JSON.
 
 - If the Doubao explanation gives key background the reader needs
   (jargon, metaphor, cultural reference), you may add a short
-  `（注：xxx）` inside that sentence's translation.
+  `（注：xxx）` inside that sentence's translation — written with words
+  that appear in that sentence's Doubao refs (see step 4).
 - When not needed, add nothing. No stacked notes.
 
 ## Chinese typography

@@ -14,6 +14,38 @@ import type { DoubaoResult } from "./doubao.js";
 /** Echo fingerprint length (first 8 hex of sha256 of the Doubao raw translation) */
 export const ACK_LEN = 8;
 
+const wordSeg = new Intl.Segmenter("zh", { granularity: "word" });
+
+/**
+ * 用词出处校验：译文里的每个词都必须能在豆包翻译或解释里找到（子串匹配）。
+ * agent 只负责拼装，不造词。豁免（出处是源文，不是豆包）：⟦n⟧ 占位符（另有
+ * 对账）、markdown 标记、标点符号、termHits 强制保留的词形（含其分词碎片，
+ * 覆盖复数/连字符/撇号）、源文里就有的英文数字词（人名/产品名按标准保留）。
+ */
+export function foreignWords(text: string, pool: string, source: string, keepForms: string[]): string[] {
+  const strip = (s: string) => s.replace(/⟦\d+⟧/g, "").replace(/[*_`[\]()]/g, "");
+  const lowerPool = pool.toLowerCase();
+  const exempt = new Set<string>();
+  for (const form of keepForms) {
+    for (const { segment } of wordSeg.segment(strip(form))) {
+      const w = segment.trim().toLowerCase();
+      if (w && !/^[\p{P}\p{S}\s]+$/u.test(w)) exempt.add(w);
+    }
+  }
+  const foreign: string[] = [];
+  for (const { segment } of wordSeg.segment(strip(text))) {
+    const word = segment.trim();
+    if (!word || /^[\p{P}\p{S}\s]+$/u.test(word)) continue;
+    const lower = word.toLowerCase();
+    if (exempt.has(lower)) continue;
+    if (lowerPool.includes(lower)) continue;
+    if (/^[a-z0-9][a-z0-9'’.-]*$/i.test(word)
+        && new RegExp(`(?<![\\w-])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i").test(source)) continue;
+    foreign.push(word);
+  }
+  return foreign;
+}
+
 export function ackOf(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, ACK_LEN);
 }
@@ -77,6 +109,20 @@ export function validateBlock(input: BlockCheck): Array<{ sentenceId: number; re
     const dstPh = (sub.text.match(/⟦\d+⟧/g) ?? []).sort().join();
     if (srcPh !== dstPh) {
       problems.push({ sentenceId: s.id, reason: `Placeholder mismatch: source ${srcPh || "none"} translation ${dstPh || "none"}` });
+    }
+    // 用词出处：每个词必须出自豆包翻译或解释，agent 不得自造；termHits 词形
+    // 与源文英文词豁免（出处是源文）。注意 termHits 是词形匹配（复数等变体）
+    const foreign = foreignWords(
+      sub.text,
+      `${ref.translation}\n${ref.explanation}`,
+      s.text,
+      input.termHits[s.id] ?? [],
+    );
+    if (foreign.length > 0) {
+      problems.push({
+        sentenceId: s.id,
+        reason: `words with no source in the Doubao translation/explanation: ${foreign.join("、")} — compose only from refs.<id>; re-run doubao ${input.code} for a fresh pool if a needed word is missing`,
+      });
     }
   }
   return problems;

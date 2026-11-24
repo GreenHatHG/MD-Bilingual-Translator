@@ -28,8 +28,8 @@ input.md
   │    after it arrives, so a re-run after an interrupt never re-fetches.
   │
 [agent] arbitration: reads the source sentence + Doubao translation +
-  │    full explanation + the translation standard, and writes the final
-  │    translations as JSON.
+  │    full explanation, and composes the final translations from the
+  │    Doubao words only (the CLI rejects unsourced words) as JSON.
   │
 [code] collect: rejects the whole batch if one sentence is missing.
   │    Assembles the output by line structure. The original text area is

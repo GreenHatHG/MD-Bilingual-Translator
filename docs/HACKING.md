@@ -23,7 +23,7 @@ split → terms → (per batch) arbitrate next/submit → collect → verify
 - `arbitrate next` picks the next un-arbitrated batch (CLI-chosen, cap
   10) and prints source + ack fingerprints (refs stay in
   `artifacts/state.json`); `arbitrate submit` validates a payload (ids,
-  ack, terms, placeholders) and is the only writer of
+  ack, terms, placeholders, word provenance) and is the only writer of
   `translations.json` (`src/arbitrate.ts` holds the pure validation
   logic).
 - `collect` takes the agent's translations JSON and assembles the
@@ -35,7 +35,7 @@ split → terms → (per batch) arbitrate next/submit → collect → verify
 | File | Role |
 |---|---|
 | `src/cli.ts` | Subcommand dispatch, argument parsing, all I/O. Each subcommand block ends with `process.exit`. |
-| `src/arbitrate.ts` | `validateBlock`/`ackOf`/`blockDone`: pure per-batch arbitration checks (ids, ack, terms, placeholders). No I/O. |
+| `src/arbitrate.ts` | `validateBlock`/`ackOf`/`blockDone`/`foreignWords`: pure per-batch arbitration checks (ids, ack, terms, placeholders, word provenance). No I/O. |
 | `src/terms.ts` | `createTerms`: keep-in-English lists (global `<cwd>/terms.json` via `loadGlobal`, per-article list via `load`), word-shape matching (`variants`/`pattern`). |
 | `src/markdown.ts` | `splitIntoChunks`: remark AST → ordered blocks. Only top-level nodes. |
 | `src/sentence.ts` | `splitBlockIntoSentences`: per-line ICU split, mask/restore of ⟦n⟧ placeholders. |

@@ -280,7 +280,7 @@ if (cmd === "arbitrate") {
       ok: true,
       batch: picked,
       remainingBlocks: remainingCount(chunks, state, translations),
-      instructions: 'Echo each ack unchanged; keep termHits words untranslated; one sentence in, one sentence out. Doubao refs are NOT inline — read them from artifacts/state.json blocks[] (match entry by code) refs.<id>. See USING.md step 4.',
+      instructions: 'Echo each ack unchanged; keep termHits words untranslated; one sentence in, one sentence out. Every word must come from the Doubao translation or explanation — the CLI rejects unsourced words at submit. Doubao refs are NOT inline — read them from artifacts/state.json blocks[] (match entry by code) refs.<id>. See USING.md step 4.',
       payload,
     });
     process.exit(0);
