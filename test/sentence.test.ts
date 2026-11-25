@@ -23,9 +23,9 @@ describe("splitBlockIntoSentences", () => {
     assert.deepEqual(r.lineIds, [[1, 2, 3]]);
   });
 
-  // 核心场景：一个真实混合块。链接/行内代码/图片/裸 URL/列表序号在拆分前
-  // 被替换为 ⟦n⟧ 占位符保护起来（防句点误切），输出时已还原，因此句子
-  // 文本总是完整的原文；id 跨行连续，空行在 lineIds 里是空数组。
+  // 核心场景：一个真实混合块。行内代码/图片/裸 URL/列表序号在拆分前被替换
+  // 为 ⟦n⟧ 占位符保护起来（防句点误切），句子文本里已还原为原文；链接是
+  // 唯一例外，保持 ⟦n⟧ 不回填；id 跨行连续，空行在 lineIds 里是空数组。
   it("混合块拆句：占位符保护内容完整、id 跨行连续、空行行号为空", () => {
     const block = [
       "Read the [docs](https://example.com/a.b) first.", // 链接 URL 带句点，不能被误切
@@ -41,7 +41,7 @@ describe("splitBlockIntoSentences", () => {
     assert.deepEqual(
       r.sentences.map((s) => [s.id, s.text]),
       [
-        [1, "Read the [docs](https://example.com/a.b) first."],
+        [1, "Read the ⟦0⟧ first."],
         [2, "Use `npm test` and `npm run build`, then visit https://example.com/x."],
         [3, "![logo](https://example.com/logo.png)"],
         [4, "1. First item"],
@@ -50,13 +50,27 @@ describe("splitBlockIntoSentences", () => {
     );
     // 8 行输入 → 8 个条目；空行没有句子
     assert.deepEqual(r.lineIds, [[1], [], [2], [], [3], [], [4], [5]]);
-    // restore：⟦n⟧ 按占位符在块内出现的全局顺序还原
+    // restore：⟦n⟧ 按占位符在块内出现的全局顺序还原；链接槽还原为纯文本 text
     assert.equal(
       r.restore("译文 ⟦0⟧ 中 ⟦1⟧ 结束 ⟦2⟧ 完 ⟦3⟧"),
-      "译文 https://example.com/a.b 中 `npm test` 结束 `npm run build` 完 https://example.com/x",
+      "译文 docs 中 `npm test` 结束 `npm run build` 完 https://example.com/x",
     );
     // 越界占位符还原为空串，不抛错
     assert.equal(r.restore("⟦99⟧"), "");
+  });
+
+  it("链接：句子文本保持 ⟦n⟧，restore 还原为纯文本链接文字，URL 与括号丢弃", () => {
+    const r = splitBlockIntoSentences("See [the docs](https://example.com/a.b) now.");
+    // URL 里的句点不再暴露给分句器，整行仍是一句
+    assert.deepEqual(r.sentences.map((s) => s.text), ["See ⟦0⟧ now."]);
+    assert.equal(r.restore("见 ⟦0⟧。"), "见 the docs。");
+  });
+
+  it("嵌套链接：链接文字里的内层占位符回填后入库，不悬空泄漏", () => {
+    const r = splitBlockIntoSentences("Run [`npm test`](https://example.com) now.");
+    // 内层代码占 ⟦0⟧，链接占 ⟦1⟧；restore(⟦1⟧) 得到回填后的原始代码
+    assert.deepEqual(r.sentences.map((s) => s.text), ["Run ⟦1⟧ now."]);
+    assert.equal(r.restore("⟦1⟧"), "`npm test`");
   });
 
   it("软换行段落：每行独立拆句，不跨行粘连", () => {

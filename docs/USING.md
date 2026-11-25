@@ -208,16 +208,20 @@ simplified Chinese. Output JSON.
 
 ## Inline Markdown
 
-- Keep markers: bold `**…**`, italic `*…*`, links `[text](url)`, inline
-  code `` `…` ``, footnotes `[^1]`.
-- Keep URLs, inline code, and footnote anchors unchanged. Translate link
-  text: `[docs](https://x.com)` → `[文档](https://x.com)`.
+- Keep markers: bold `**…**`, italic `*…*`, inline code `` `…` ``,
+  footnotes `[^1]`.
+- Links `[text](url)` never reach you as markdown: they are masked as
+  `⟦n⟧` placeholders. Keep the placeholder exactly where the link was.
+  It restores to the link text as plain English text — the URL and
+  brackets are dropped, and the text is not translated. Never write
+  `[text](url)` in a translation.
+- Keep URLs, inline code, and footnote anchors unchanged.
 - Keep list markers `- ` and quote markers `> ` as they are.
 
 ## Placeholders
 
-- `⟦0⟧`-style placeholders stand for masked inline code, URLs, images,
-  or ordered-list numbers. Keep them at the matching spot in the
+- `⟦0⟧`-style placeholders stand for masked links, inline code, URLs,
+  images, or ordered-list numbers. Keep them at the matching spot in the
   translation.
 - Do not translate, rewrite, add, or drop them. Do not invent new ones.
 

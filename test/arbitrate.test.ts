@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ackOf, validateBlock, blockDone } from "../src/arbitrate.js";
+import { ackOf, validateBlock, blockDone, hasLinkSyntax } from "../src/arbitrate.js";
 import type { DoubaoResult } from "../src/doubao.js";
 
 const ref: DoubaoResult = {
@@ -25,6 +25,29 @@ test("correct submission passes validation", () => {
     },
   });
   assert.deepEqual(problems, []);
+});
+
+test("markdown link syntax in the translation is rejected", () => {
+  const problems = validateBlock({
+    code: "004",
+    sentences: [{ id: 1, text: "See ⟦0⟧ here. " }],
+    refs,
+    termHits: {},
+    submitted: {
+      "1": { text: "见 [工具搜索](https://x.com) 这里。", ack: ackOf(ref.translation) },
+    },
+  });
+  assert.ok(problems.some((p) => p.reason.includes("markdown link syntax")));
+});
+
+test("hasLinkSyntax flags only real markdown links", () => {
+  assert.equal(hasLinkSyntax("见 [工具搜索](https://x.com) 这里。"), true);
+  assert.equal(hasLinkSyntax("普通中文句子，没有链接。"), false);
+  // 图片是合法译文内容（Doubao 参考本身含 ![图N：…](url)），不能误伤
+  assert.equal(hasLinkSyntax("![图1：设计](https://x.com/a.gif)"), false);
+  // 嵌套/平衡括号链接同样是链接语法，必须拦住
+  assert.equal(hasLinkSyntax("查看[[]](https://x.com)。"), true);
+  assert.equal(hasLinkSyntax("[a [b] c](https://x.com)"), true);
 });
 
 test("wrong ack is rejected", () => {

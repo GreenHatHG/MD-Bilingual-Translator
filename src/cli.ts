@@ -26,7 +26,7 @@ import { createDoubao } from "./doubao.js";
 import { createTerms, pattern } from "./terms.js";
 import { State, type BlockState } from "./state.js";
 import { Terms } from "./terms.js";
-import { ackOf, validateBlock, blockDone, type Submission } from "./arbitrate.js";
+import { ackOf, validateBlock, blockDone, hasLinkSyntax, type Submission } from "./arbitrate.js";
 
 const cwd = process.cwd();
 const cmd = process.argv[2];
@@ -442,6 +442,9 @@ if (cmd === "verify") {
       const dstPh = (t.match(/⟦\d+⟧/g) ?? []).sort();
       if (srcPh.join() !== dstPh.join()) {
         problems.push(`${c.code} sentence ${s.id} placeholder mismatch: source ${srcPh.join("")} translation ${dstPh.join("")}`);
+      }
+      if (hasLinkSyntax(t)) {
+        problems.push(`${c.code} sentence ${s.id}: translation contains markdown link syntax [text](url) — output must be plain text`);
       }
     }
   }
