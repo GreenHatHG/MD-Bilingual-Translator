@@ -30,7 +30,7 @@ test("correct submission passes validation", () => {
 test("markdown link syntax in the translation is rejected", () => {
   const problems = validateBlock({
     code: "004",
-    sentences: [{ id: 1, text: "See ⟦0⟧ here. " }],
+    sentences: [{ id: 1, text: "See the docs here. " }],
     refs,
     termHits: {},
     submitted: {

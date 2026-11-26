@@ -38,7 +38,7 @@ split → terms → (per batch) arbitrate next/submit → collect → verify
 | `src/arbitrate.ts` | `validateBlock`/`ackOf`/`blockDone`/`foreignWords`: pure per-batch arbitration checks (ids, ack, terms, placeholders, link-syntax ban, word provenance). No I/O. |
 | `src/terms.ts` | `createTerms`: keep-in-English lists (global `<cwd>/terms.json` via `loadGlobal`, per-article list via `load`), word-shape matching (`variants`/`pattern`). |
 | `src/markdown.ts` | `splitIntoChunks`: remark AST → ordered blocks. Only top-level nodes. |
-| `src/sentence.ts` | `splitBlockIntoSentences`: per-line ICU split, mask/restore of ⟦n⟧ placeholders (links stay masked in sentence text; restore unwraps them to plain link text). |
+| `src/sentence.ts` | `splitBlockIntoSentences`: per-line ICU split, mask/restore of ⟦n⟧ placeholders (link URLs are dropped at split; link text is visible, translatable text). |
 | `src/doubao.ts` | `createDoubao`: serial HTTP client, retries with backoff, throws `DoubaoError` on final failure (no fallback). Also `health()`. |
 | `src/state.ts` | `State`: `artifacts/state.json` read/write. Blocks stored as a code-sorted array (old Record format auto-migrates on load). Global JSON file, flushed on every record. |
 | `src/env.ts` | `.env` parsing → `Config` (doubaoBaseUrl, doubaoRetries, doubaoTimeoutMs). |
@@ -85,13 +85,13 @@ Dependencies are only `remark-parse`, `remark-gfm`,
 
 `mask()` replaces, in order: inline code, images, links `[text](url)`,
 bare URLs, leading ordered-list numbers → `⟦n⟧` (n = index into a stash
-array). `restore()` puts the originals back. Links are the exception:
-their stash slot holds only the plain link text, and sentence text keeps
-the `⟦n⟧` (the agent never sees or translates the link); at collect time
-`restore()` unwraps it to that plain text — URL and brackets dropped.
-The stash lives inside one `splitBlockIntoSentences` call, so a block's
-translations must go through the same call's `restore` (collect
-re-splits to get it).
+array). `restore()` puts the originals back. Links are special: only the
+URL is masked away — the stash slot holds just the plain link text, and
+`unmask` already expands it into sentence text, so the agent sees and
+translates the link text like any other words; the URL never enters the
+stash and never appears in the output. The stash lives inside one
+`splitBlockIntoSentences` call, so a block's translations must go through
+the same call's `restore` (collect re-splits to get it).
 
 ## Tests
 

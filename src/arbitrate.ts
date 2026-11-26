@@ -14,7 +14,7 @@ import type { DoubaoResult } from "./doubao.js";
 /** Echo fingerprint length (first 8 hex of sha256 of the Doubao raw translation) */
 export const ACK_LEN = 8;
 
-/** 译文里禁止出现的 markdown 链接语法（链接只能以 ⟦n⟧ 占位符存在）。
+/** 译文里禁止出现的 markdown 链接语法（链接文字在拆分时已回填为可译文本，URL 已丢弃）。
  *  先剥掉图片 ![alt](url) —— 图片是合法译文内容；再看是否残留 ](…) 对，
  *  连 [[]](url)、[a [b] c](url) 这类嵌套括号链接也一并拦住。 */
 export function hasLinkSyntax(text: string): boolean {
@@ -118,9 +118,9 @@ export function validateBlock(input: BlockCheck): Array<{ sentenceId: number; re
     if (srcPh !== dstPh) {
       problems.push({ sentenceId: s.id, reason: `Placeholder mismatch: source ${srcPh || "none"} translation ${dstPh || "none"}` });
     }
-    // 链接语法禁止出现在译文里 —— 链接一律以 ⟦n⟧ 占位符存在
+    // 链接语法禁止出现在译文里 —— 链接文字拆分时已回填为可译文本，URL 不存在
     if (hasLinkSyntax(sub.text)) {
-      problems.push({ sentenceId: s.id, reason: `translation contains markdown link syntax [text](url) — keep the ⟦n⟧ placeholder; the link restores to plain text` });
+      problems.push({ sentenceId: s.id, reason: `translation contains markdown link syntax [text](url) — links were already flattened to plain text; just translate the text` });
     }
     // 用词出处：每个词必须出自豆包翻译或解释，agent 不得自造；termHits 词形
     // 与源文英文词豁免（出处是源文）。注意 termHits 是词形匹配（复数等变体）
