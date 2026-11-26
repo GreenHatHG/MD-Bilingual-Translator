@@ -107,6 +107,22 @@ test("word found only in the explanation is accepted", () => {
   assert.deepEqual(problems, []);
 });
 
+test("image alt text ending in a Latin word does not glue onto the URL", () => {
+  // 回归：session 中 048/072 被误拒 —— 「subagents](https」去括号后粘成
+  // subagentshttps，池里没有这个词。](url) 必须整体剥掉再分词。
+  const ref2: DoubaoResult = { translation: "![图 3：合并 subagents](https://x.gif)", explanation: "说明：这里使用 subagents" };
+  const problems = validateBlock({
+    code: "072",
+    sentences: [{ id: 1, text: "![Image 3: folding in subagents](https://x.gif)" }],
+    refs: { 1: ref2 },
+    termHits: {},
+    submitted: {
+      "1": { text: "![图 3：合并 subagents](https://x.gif)", ack: ackOf(ref2.translation) },
+    },
+  });
+  assert.deepEqual(problems, []);
+});
+
 test("markdown, placeholders, punctuation, term-hit forms and source names are exempt", () => {
   // pool 故意不含这些英文词。subagents/Claude 双保险（源文也救得了），
   // 连字符词形只有 termHits 豁免能救 —— 删任一豁免本测试都必须变红。

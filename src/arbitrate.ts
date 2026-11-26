@@ -31,7 +31,10 @@ const wordSeg = new Intl.Segmenter("zh", { granularity: "word" });
  * 覆盖复数/连字符/撇号）、源文里就有的英文数字词（人名/产品名按标准保留）。
  */
 export function foreignWords(text: string, pool: string, source: string, keepForms: string[]): string[] {
-  const strip = (s: string) => s.replace(/⟦\d+⟧/g, "").replace(/[*_`[\]()]/g, "");
+  const strip = (s: string) =>
+    s.replace(/\]\([^)\n]*\)/g, " ") // 链接尾巴 ](url) 整体剥掉，防止去括号后相邻词粘成假词（subagentshttps）
+     .replace(/⟦\d+⟧/g, "")
+     .replace(/[*_`[\]()]/g, " ");
   const lowerPool = pool.toLowerCase();
   const exempt = new Set<string>();
   for (const form of keepForms) {
