@@ -74,6 +74,14 @@ describe("splitBlockIntoSentences", () => {
     assert.equal(r.restore("运行 `npm test`。"), "运行 `npm test`。");
   });
 
+  it("徽章链接 [![alt](img)](url)：文字回填后保持完整一句，不被切碎", () => {
+    const r = splitBlockIntoSentences("Look [![alt text](https://img.gif)](https://site.com) here.");
+    // 图片占位符回填后若不重新遮蔽，原始 markdown 会被分句器切碎（回归）；
+    // 重遮蔽后句子文本恢复为与普通图片行相同的完整 markdown，可直接译 alt
+    assert.deepEqual(r.sentences.map((s) => s.text), ["Look ![alt text](https://img.gif) here."]);
+    assert.equal(r.restore("看 ![alt 文字](https://img.gif) 这里。"), "看 ![alt 文字](https://img.gif) 这里。");
+  });
+
   it("软换行段落：每行独立拆句，不跨行粘连", () => {
     const r = splitBlockIntoSentences("line1\nline2");
     assert.deepEqual(

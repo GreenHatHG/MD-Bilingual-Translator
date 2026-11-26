@@ -79,10 +79,15 @@ export function splitBlockIntoSentences(raw: string): BlockSentences {
 function mask(text: string, stash: string[]): string {
   const take = (m: string) => `⟦${stash.push(m) - 1}⟧`;
   // 链接 [text](url)：只 stash 纯链接文字（URL 丢弃），文字回填进句子文本。
-  // 文字里嵌着的内层占位符（[`code`](url)、[![alt](img)](url)）先回填再入库，
-  // 否则句子文本里悬空占位符泄漏。
+  // 回填后必须重跑「图片/裸 URL」遮蔽：文字里可能嵌着图片占位符或裸 URL
+  // （[![alt](img)](url) 徽章、[docs](https://a.b)），图片 pass 已跑过、不再保护，
+  // 否则原始 markdown 泄进句子文本并被分句器切碎，译不回也过不了校验。
+  // 行内代码占位符原样保留（等 unmask 还原），无需重跑。
   const takeLink = (m: string) =>
-    m.slice(1, m.indexOf("](")).replace(PLACEHOLDER, (_, i) => stash[Number(i)] ?? "");
+    m.slice(1, m.indexOf("]("))
+     .replace(PLACEHOLDER, (_, i) => stash[Number(i)] ?? "")
+     .replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, take)
+     .replace(/https?:\/\/[^\s)\]<>"]*[^\s)\]<>".,;:!?)\]]/g, take);
   return text
     .replace(/`[^`\n]+`/g, take) // 行内代码
     .replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, take) // 图片 ![alt](url)
