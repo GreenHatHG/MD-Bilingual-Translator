@@ -27,7 +27,10 @@ split → terms → (per batch) arbitrate next/submit → collect → verify
   guessed offset; `arbitrate submit` validates a payload (ids, ack, terms,
   placeholders, word provenance) and is the only writer of
   `translations.json` (`src/arbitrate.ts` holds the pure validation
-  logic).
+  logic). By default the payload's ids must match the batch exactly;
+  `--merge` accepts a subset (the rejected sentences to fix),
+  validates and merges only those, and keeps the rest of the block. The
+  `exact` flag on `validateBlock` switches between the two modes.
 - `collect` takes the agent's translations JSON and assembles the
   bilingual file.
 - `verify` checks the output for completeness.

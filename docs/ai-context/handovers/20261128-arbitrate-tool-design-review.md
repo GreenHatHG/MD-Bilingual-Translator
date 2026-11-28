@@ -13,9 +13,15 @@ tags: [arbitrate, tool-design, review, doubao, token-cost, merge-mode, refs, off
 A full translation session (67 blocks, 14 batches, ~130 sentences) ran
 end-to-end and succeeded (67/67 merged, verify clean), but a review of its
 transcript found tool-design and LLM-call-pattern issues that cost extra rounds
-and tokens. This document lists every issue with its planned fix. Only Unit A
-is implemented; Units B–F are planned but NOT coded. See
-`20261128-arbitrate-payload-contract.md` for the Unit A detail.
+and tokens. This document lists every issue with its planned fix. Units A, B,
+and D are implemented and verified; Units C, E, F are planned but NOT coded. See
+`20261128-arbitrate-payload-contract.md` for the Unit A detail,
+`20261128-arbitrate-refs-command.md` for the Unit B detail, and
+`20261128-arbitrate-merge-mode.md` for the Unit D detail.
+
+Note: the working tree also carries an untracked `terms.json` (26 terms from
+the 2026-11-26 session). It breaks one `test/terms.test.ts` case until
+removed or committed — see `20261124-untracked-terms-json-breaks-tests.md`.
 
 ## 2. Pitfalls & Failed Attempts (Gotchas - DO NOT REPEAT)
 - **Attempt**: The model wrote the payload via a `write` tool because USING.md
@@ -40,9 +46,13 @@ is implemented; Units B–F are planned but NOT coded. See
   was pool substitution (各自→独立, 加上→再加, 新的→新); re-fetching would not
   have helped. Content words (各自, 路径) are correct rejections per the
   composition rule — see `20261124-word-provenance-check.md`.
-- **Gotcha**: A rejection forces a full-batch resend. `validateBlock` demands
-  ids match the batch exactly, so a one-word fix resends the entire batch JSON —
-  double token cost on every retry.
+- **Gotcha (was; fixed by Unit D)**: A rejection forced a full-batch resend.
+  `validateBlock` demanded ids match the batch exactly, so a one-word fix
+  resent the entire batch JSON — double token cost on every retry.
+  - **Gotcha (new, verified)**: `--merge` must come AFTER the payload path
+    (`submit <file> --merge`); a leading flag is consumed as the file argument
+    (CLI parses `argv[4]` positionally, exit 1 ENOENT). Pre-existing wart, not
+    fixed. Detail in `20261128-arbitrate-merge-mode.md`.
 - **Gotcha**: `terms_set` with `persist: []` left 17 confirmed article terms
   article-local only. Nothing reminds the user to persist new terms into the
   global `terms.json`, so they never carry to the next article.
@@ -57,23 +67,21 @@ is implemented; Units B–F are planned but NOT coded. See
 ## 3. Decision & Verified Solution
 - **Unit A (done)**: Doc contract alignment — tool mode (`payloadJson`) is the
   preferred path in USING.md step 4. See `20261128-arbitrate-payload-contract.md`.
-- **Unit B (planned)**: Add `arbitrate refs <input.md> <code...>` to
-  `src/cli.ts` (read state.json, print per-sentence source + Doubao
-  `translation` + `explanation` for the given codes). Register an
-  `arbitrate_refs` tool in `.pi/extensions/translate.ts` and point
-  `arbitrate_next`'s description at it. Replaces all offset-guessed
-  state.json reads.
+- **Unit B (done, verified)**: Implemented as `arbitrate refs <input.md>
+  <code...>` + the `arbitrate_refs` tool; replaces all offset-guessed
+  state.json reads. Full detail: `20261128-arbitrate-refs-command.md`.
 - **Unit C (planned)**: In `src/arbitrate.ts` `foreignWords`, add a narrow
   `FUNCTION_WORDS` exemption (pure grammatical particles only: 的 了 着 过 和 与
   及 或 等 被 把 对 于 之 其 这 那 就 都 也 还 已 将 个 一 些 是 在 有 为), and
   change the unsourced-word rejection reason to "pick a substitute from this
   sentence's refs pool". Do NOT exempt content connectives (加上, 并且, 而且) or
   content words — see `20261124-word-provenance-check.md`.
-- **Unit D (planned)**: Merge mode for rejections. Add `exact: false` to
+- **Unit D (done, verified)**: Merge mode for rejections. `exact: false` on
   `validateBlock` (validate only submitted ids, reject unknown ids, skip the
-  full-set match); add `--merge` to `arbitrate submit` in `src/cli.ts` (merge
-  only the submitted ids into `translations[code]`); expose `merge?: boolean` on
+  full-set match); `--merge` on `arbitrate submit` in `src/cli.ts` (merge
+  only the submitted ids into `translations[code]`); `merge?: boolean` on
   `arbitrate_submit`. On rejection the model resends only the fixed sentences.
+  Full detail + verification: `20261128-arbitrate-merge-mode.md`.
 - **Unit E (planned)**: In `terms_set`, after the confirm dialog, ask a second
   `ctx.ui.input` for terms to persist into the global `terms.json` (suggested
   list = confirmed terms not already in the global list).

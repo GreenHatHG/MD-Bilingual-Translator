@@ -119,7 +119,17 @@ npx tsx src/cli.ts arbitrate submit <payload.json>
 
 - Exit 0 = merged; the output's `next` field says what to run.
 - Exit 2 = rejected with a per-sentence `problems` list; nothing is
-  merged. Fix exactly those sentences and resubmit.
+  merged. Fix exactly those sentences and resubmit. To avoid resending
+  the whole batch, resubmit **only the rejected sentences** with
+  `--merge`:
+
+```bash
+npx tsx src/cli.ts arbitrate submit <fixed.json> --merge
+```
+
+  With `--merge` the ids must be a subset of the batch; the CLI
+  validates and merges only those sentences and keeps the rest of the
+  block as already submitted.
 
 How to use the two Doubao results — **composition, not invention**:
 

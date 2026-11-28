@@ -76,25 +76,49 @@ export interface BlockCheck {
   /** 句子 id → 该句源文命中的 terms 词形（小写） */
   termHits: Record<number, string[]>;
   submitted: Record<string, SubmittedSentence>;
+  /** exact (default) = full-batch submit, ids must match the block exactly;
+   *  merge = partial submit after a rejection, only the submitted ids are checked (must be a subset) */
+  exact?: boolean;
 }
 
 export function validateBlock(input: BlockCheck): Array<{ sentenceId: number; reason: string }> {
   const problems: Array<{ sentenceId: number; reason: string }> = [];
   const given = input.submitted ?? {};
+  const exact = input.exact ?? true;
 
-  // ids 必须与拆句结果完全一致
-  const want = input.sentences.map((s) => String(s.id)).sort();
-  const got = Object.keys(given).sort();
-  if (want.join() !== got.join()) {
-    problems.push({
-      sentenceId: 0,
-      reason: `Sentence ids mismatch: expected [${want.join(", ")}] got [${got.join(", ")}] (one sentence in, one sentence out — never add, drop, or merge)`,
-    });
-    return problems;
+  const want = input.sentences.map((s) => String(s.id));
+  const wantSet = new Set(want);
+  const got = Object.keys(given);
+
+  if (exact) {
+    // ids 必须与拆句结果完全一致
+    const wantSorted = [...want].sort();
+    const gotSorted = [...got].sort();
+    if (wantSorted.join() !== gotSorted.join()) {
+      problems.push({
+        sentenceId: 0,
+        reason: `Sentence ids mismatch: expected [${wantSorted.join(", ")}] got [${gotSorted.join(", ")}] (one sentence in, one sentence out — never add, drop, or merge)`,
+      });
+      return problems;
+    }
+  } else {
+    // merge 模式：拒绝不属于本块的句子 id
+    for (const id of got) {
+      if (!wantSet.has(id)) {
+        problems.push({
+          sentenceId: Number(id) || 0,
+          reason: `Unknown sentence id ${id} for block ${input.code} (ids must come from arbitrate next)`,
+        });
+      }
+    }
   }
 
-  for (const s of input.sentences) {
-    const sub = given[String(s.id)];
+  // exact 校验全部句子；merge 只校验提交进来、且属于本块的句子
+  const idsToCheck = exact ? want : got.filter((id) => wantSet.has(id));
+  for (const id of idsToCheck) {
+    const s = input.sentences.find((x) => String(x.id) === id);
+    if (!s) continue;
+    const sub = given[id];
     if (!sub?.text?.trim()) {
       problems.push({ sentenceId: s.id, reason: "Empty translation" });
       continue;

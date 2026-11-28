@@ -151,3 +151,32 @@ test("blockDone requires every sentence non-empty", () => {
   assert.equal(blockDone({ "004": { "1": "你好 ⟦0⟧ 世界。", "2": " " } }, "004", sentences), false);
   assert.equal(blockDone({ "004": { "1": "你好 ⟦0⟧ 世界。", "2": "好" } }, "004", sentences), true);
 });
+
+test("merge mode accepts a subset of the batch (only fixed sentences)", () => {
+  const problems = validateBlock({
+    code: "004", sentences, refs, termHits: {},
+    exact: false,
+    submitted: { "2": { text: "这里使用 subagents。", ack: ackOf(ref.translation) } },
+  });
+  assert.deepEqual(problems, []);
+});
+
+test("merge mode rejects a sentence id not in the block", () => {
+  const problems = validateBlock({
+    code: "004", sentences, refs, termHits: {},
+    exact: false,
+    submitted: { "9": { text: "多出来的", ack: ackOf(ref.translation) } },
+  });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0]!.reason, /Unknown sentence id/);
+});
+
+test("merge mode still validates each submitted sentence", () => {
+  const problems = validateBlock({
+    code: "004", sentences, refs, termHits: {},
+    exact: false,
+    submitted: { "2": { text: "这里使用 subagents。", ack: "deadbeef" } },
+  });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0]!.reason, /ack mismatch/);
+});

@@ -360,9 +360,10 @@ export default function translateExtension(pi: ExtensionAPI) {
     name: "arbitrate_submit",
     label: "arbitrate_submit",
     description:
-      'Step 4b: submit one batch of translations for validation and merge into translations.json. payloadJson shape: {"<code>": {"<sentenceId>": {"text": "…", "ack": "…"}}}. Rejections (ack mismatch, term violations, placeholder mismatch) come back as a per-sentence problems list — fix exactly those and resubmit.',
+      'Step 4b: submit one batch of translations for validation and merge into translations.json. payloadJson shape: {"<code>": {"<sentenceId>": {"text": "…", "ack": "…"}}}. Rejections (ack mismatch, term violations, placeholder mismatch, unsourced words) come back as a per-sentence problems list. Default = full-batch exact submit (every sentence of the batch). With merge:true, submit only the rejected sentences to fix (ids must be a subset of the batch); the rest of the block is kept as-is — use this after a rejection to avoid resending the whole batch.',
     parameters: Type.Object({
       payloadJson: Type.String({ description: 'The batch payload as a JSON string: {"<code>": {"<sentenceId>": {"text", "ack"}}}' }),
+      merge: Type.Optional(Type.Boolean({ description: "Merge mode: submit only the rejected sentences to fix (ids must be a subset of the batch). Use after a rejection; default false = full-batch exact submit." })),
     }),
     async execute(_toolCallId, params, signal) {
       if (latch.tripped) return result(refused(), true);
@@ -382,7 +383,9 @@ export default function translateExtension(pi: ExtensionAPI) {
         const path = await import("node:path");
         const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "arbitrate-")), "payload.json");
         fs.writeFileSync(file, JSON.stringify(submission, null, 2));
-        const r = await runCli(pi, ["arbitrate", "submit", file], signal);
+        const args = ["arbitrate", "submit", file];
+        if ((params as { merge?: boolean }).merge) args.push("--merge");
+        const r = await runCli(pi, args, signal);
         if (r.fatal || r.rejected) return result(r.output, true);
         return result(r.output, false);
       } catch (err) {

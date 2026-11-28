@@ -10,7 +10,8 @@
  *                                          (strict: unknown words → exit 2; global terms.json auto-loaded, exempt; writes artifacts/terms.json)
  *   arbitrate next <input.md> [--batch N]      print next batch to arbitrate (source + ack fingerprints; refs stay in artifacts/state.json); CLI picks the batch
  *   arbitrate refs <input.md> <code...>        print stored Doubao refs (source + translation + explanation per sentence) for the given codes
- *   arbitrate submit <payload.json>            validate one payload batch and merge into translations.json (CLI-exclusive writer)
+ *   arbitrate submit <payload.json> [--merge]  validate a payload batch and merge into translations.json (CLI-exclusive writer);
+ *                                              with --merge, submit only the rejected sentences to fix (ids must be a subset of the batch)
  *   collect <input.md> <translations.json>   assemble the bilingual file atomically (translations.json is maintained by arbitrate)
  *   verify  <input.md> [output.md] [translations.json]  completeness check of the output, JSON report
  *
@@ -290,6 +291,7 @@ if (cmd === "arbitrate") {
   if (sub === "submit") {
     const fileArg = process.argv[4];
     if (!fileArg) die("Missing <payload.json> argument");
+    const merge = process.argv.includes("--merge");
     let submission: Submission;
     try {
       submission = JSON.parse(readFileSync(resolve(cwd, fileArg), "utf8"));
@@ -323,7 +325,7 @@ if (cmd === "arbitrate") {
           termHits[s.id] = [...new Set([...s.text.matchAll(termRe)].map((m) => m[0].toLowerCase()))];
         }
       }
-      const problems = validateBlock({ code, sentences: block.sentences, refs: block.refs ?? {}, termHits, submitted: sentMap });
+      const problems = validateBlock({ code, sentences: block.sentences, refs: block.refs ?? {}, termHits, submitted: sentMap, exact: !merge });
       for (const p of problems) allProblems.push({ code, ...p });
     }
     if (Object.keys(submission).length === 0) allProblems.push({ code: "", sentenceId: 0, reason: "Empty payload" });
@@ -378,7 +380,7 @@ if (cmd === "arbitrate") {
     process.exit(0);
   }
 
-  die("Usage: arbitrate next <input.md> [--batch N] | arbitrate refs <input.md> <code...> | arbitrate submit <payload.json>");
+  die("Usage: arbitrate next <input.md> [--batch N] | arbitrate refs <input.md> <code...> | arbitrate submit <payload.json> [--merge]");
 }
 
 // ---------- collect ----------
