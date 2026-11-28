@@ -7,7 +7,8 @@ fix verification problems. You do NOT write or edit the output file.
 
 - **Never create or edit `translations.json` yourself.** Only
   `arbitrate submit` writes it (the CLI validates and merges). You only
-  write per-batch payload files.
+  submit per-batch payloads (in tool mode, `arbitrate_submit` writes the
+  payload file for you).
 - **Never create or edit `*.bilingual.md` yourself.** Only `collect`
   writes the output file.
 - **Doubao references are a hard prerequisite.** If the service is down,
@@ -102,8 +103,12 @@ npx tsx src/cli.ts arbitrate next input.md [--batch N]
   from the Doubao refs, echo `ack` unchanged, and keep every `termHits`
   word form untranslated in `text`. One sentence in, one sentence out —
   do not merge, split, or move content between ids.
-- Write a payload file `{"<code>": {"<sentenceId>": {"text": "…",
-  "ack": "…"}}}` for exactly the batch you received, then run:
+- Submit exactly the batch you received, as
+  `{"<code>": {"<sentenceId>": {"text": "…", "ack": "…"}}}`.
+  **Tool mode (preferred): pass this object as `payloadJson` to
+  `arbitrate_submit`** — it writes the payload file itself, so you never
+  need file-write access. Shell mode (alternative): write the payload to
+  a file, then run:
 
 ```bash
 npx tsx src/cli.ts arbitrate submit <payload.json>

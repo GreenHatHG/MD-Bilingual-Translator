@@ -1,0 +1,99 @@
+---
+created_at: 2026-11-28
+updated_at: 2026-11-28
+topic: arbitrate-tool-design-review
+status: pending
+affected_modules: [src/cli.ts, src/arbitrate.ts, .pi/extensions/translate.ts, docs/USING.md, src/doubao.ts]
+tags: [arbitrate, tool-design, review, doubao, token-cost, merge-mode, refs, offset-guessing]
+---
+
+# Arbitrate workflow tool-design review (2026-11-26 session) + fix plan
+
+## 1. Context & Problem
+A full translation session (67 blocks, 14 batches, ~130 sentences) ran
+end-to-end and succeeded (67/67 merged, verify clean), but a review of its
+transcript found tool-design and LLM-call-pattern issues that cost extra rounds
+and tokens. This document lists every issue with its planned fix. Only Unit A
+is implemented; Units B–F are planned but NOT coded. See
+`20261128-arbitrate-payload-contract.md` for the Unit A detail.
+
+## 2. Pitfalls & Failed Attempts (Gotchas - DO NOT REPEAT)
+- **Attempt**: The model wrote the payload via a `write` tool because USING.md
+  said "write a payload file".
+  - **Failure Reason**: `Tool write not found`; one wasted round. Fixed by
+    Unit A (doc contract) — see the payload-contract handover.
+- **Attempt**: The model read Doubao refs from the 188 KB
+  `artifacts/state.json` with guessed `offset`/`limit` values (161, 291, 371,
+  541, 721, 921, 1141, 1371, 1601), because `arbitrate next` deliberately does
+  not inline refs.
+  - **Failure Reason**: Fragile and token-heavy. Reads cut blocks mid-JSON and
+    forced backtracks; once it grepped with the regex `"code": "00[02468]"`.
+    Offsets shift as state.json grows; a wrong-region read risks composing from
+    the wrong block's refs.
+- **Attempt**: The model relied on memory across turns ("已见过 040 全部与 042
+  句 1") to skip refs reads.
+  - **Failure Reason**: Breaks on context compaction or session resume — refs
+    must come from a fresh tool call each batch, never from recollection.
+- **Gotcha**: Word-provenance rejections were misleading. 3 of 14 batches were
+  rejected for "words with no source" (各自, 加上, 这种/路径, 新的). The rejection
+  text advises re-running `doubao <code>` for a fresh pool, but every actual fix
+  was pool substitution (各自→独立, 加上→再加, 新的→新); re-fetching would not
+  have helped. Content words (各自, 路径) are correct rejections per the
+  composition rule — see `20261124-word-provenance-check.md`.
+- **Gotcha**: A rejection forces a full-batch resend. `validateBlock` demands
+  ids match the batch exactly, so a one-word fix resends the entire batch JSON —
+  double token cost on every retry.
+- **Gotcha**: `terms_set` with `persist: []` left 17 confirmed article terms
+  article-local only. Nothing reminds the user to persist new terms into the
+  global `terms.json`, so they never carry to the next article.
+- **Gotcha**: The `ack` echo is fragile. The model must reproduce an 8-char
+  sha256 prefix byte-for-byte; any paraphrase fails submit (no failures in this
+  session, but no guardrail either).
+- **Gotcha**: Doubao is the dominant wall-clock cost: ~130 sentences ×
+  (`/translate` + `/explain`) = ~260 serial LLM calls, minutes each. This is a
+  deliberate decision (HACKING.md invariant 4, upstream risk control) — NOT a
+  bug; do not parallelize or batch without an explicit user decision.
+
+## 3. Decision & Verified Solution
+- **Unit A (done)**: Doc contract alignment — tool mode (`payloadJson`) is the
+  preferred path in USING.md step 4. See `20261128-arbitrate-payload-contract.md`.
+- **Unit B (planned)**: Add `arbitrate refs <input.md> <code...>` to
+  `src/cli.ts` (read state.json, print per-sentence source + Doubao
+  `translation` + `explanation` for the given codes). Register an
+  `arbitrate_refs` tool in `.pi/extensions/translate.ts` and point
+  `arbitrate_next`'s description at it. Replaces all offset-guessed
+  state.json reads.
+- **Unit C (planned)**: In `src/arbitrate.ts` `foreignWords`, add a narrow
+  `FUNCTION_WORDS` exemption (pure grammatical particles only: 的 了 着 过 和 与
+  及 或 等 被 把 对 于 之 其 这 那 就 都 也 还 已 将 个 一 些 是 在 有 为), and
+  change the unsourced-word rejection reason to "pick a substitute from this
+  sentence's refs pool". Do NOT exempt content connectives (加上, 并且, 而且) or
+  content words — see `20261124-word-provenance-check.md`.
+- **Unit D (planned)**: Merge mode for rejections. Add `exact: false` to
+  `validateBlock` (validate only submitted ids, reject unknown ids, skip the
+  full-set match); add `--merge` to `arbitrate submit` in `src/cli.ts` (merge
+  only the submitted ids into `translations[code]`); expose `merge?: boolean` on
+  `arbitrate_submit`. On rejection the model resends only the fixed sentences.
+- **Unit E (planned)**: In `terms_set`, after the confirm dialog, ask a second
+  `ctx.ui.input` for terms to persist into the global `terms.json` (suggested
+  list = confirmed terms not already in the global list).
+- **Unit F (planned)**: Doc polish — `arbitrate_submit` description: "copy
+  `ack` exactly from the payload, do not retype"; `translate-prompt.ts`:
+  "always fetch refs for each batch via the refs tool; never rely on
+  earlier-turn memory."
+- **What worked (keep)**: exit-code error model with the fatal-error latch, the
+  terms gate (doubao/arbitrate refuse until `terms_set` succeeds), batch size 5,
+  streamed doubao progress, and composition-rule enforcement.
+
+## 4. Hard Constraints for Future AI
+- ALWAYS treat serial Doubao calls as a deliberate, user-owned decision —
+  NEVER parallelize or batch them without explicit approval (upstream risk
+  control).
+- ALWAYS fetch Doubao refs per batch from a tool call — NEVER rely on the
+  model's memory of earlier reads.
+- NEVER weaken the composition rule for content words — exemptions stay limited
+  to pure grammatical function words.
+- NEVER let the agent write `translations.json` or `*.bilingual.md`;
+  `arbitrate submit` and `collect` own those files.
+- ALWAYS keep each fix unit as one minimal commit (≤10 files, ≤400 lines) and
+  stop for user review between units.
