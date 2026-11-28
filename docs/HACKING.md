@@ -22,8 +22,10 @@ split → terms → (per batch) arbitrate next/submit → collect → verify
   disk after every sentence (resume support).
 - `arbitrate next` picks the next un-arbitrated batch (CLI-chosen, cap
   10) and prints source + ack fingerprints (refs stay in
-  `artifacts/state.json`); `arbitrate submit` validates a payload (ids,
-  ack, terms, placeholders, word provenance) and is the only writer of
+  `artifacts/state.json`); `arbitrate refs <code...>` prints the stored
+  Doubao refs for the given codes so the agent never reads state.json by
+  guessed offset; `arbitrate submit` validates a payload (ids, ack, terms,
+  placeholders, word provenance) and is the only writer of
   `translations.json` (`src/arbitrate.ts` holds the pure validation
   logic).
 - `collect` takes the agent's translations JSON and assembles the

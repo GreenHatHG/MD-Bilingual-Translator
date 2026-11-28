@@ -97,8 +97,11 @@ npx tsx src/cli.ts arbitrate next input.md [--batch N]
   quality degrades past that). You do not choose blocks — ever.
   Translate only what's in `payload`.
 - The payload carries `text`, `ack`, `termHits` — it does NOT inline the
-  Doubao refs (they bloat stdout past pi's output guard). Read refs from
-  `artifacts/state.json` → `blocks[]` (find the entry whose `code` matches) → `.refs.<sentenceId>`.
+  Doubao refs (they bloat stdout past pi's output guard). Print them with
+  `arbitrate refs <input.md> <code...>` for the batch codes: one entry per
+  sentence with the source text, the raw translation, and the explanation.
+  (Reading `artifacts/state.json` directly by guessed offset is fragile —
+  use this command.)
 - For each sentence in the payload: compose the translation of `text`
   from the Doubao refs, echo `ack` unchanged, and keep every `termHits`
   word form untranslated in `text`. One sentence in, one sentence out —

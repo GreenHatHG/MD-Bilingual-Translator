@@ -9,6 +9,7 @@
  *   terms   <input.md> <article-terms.json>  validate the user-confirmed list for THIS article
  *                                          (strict: unknown words → exit 2; global terms.json auto-loaded, exempt; writes artifacts/terms.json)
  *   arbitrate next <input.md> [--batch N]      print next batch to arbitrate (source + ack fingerprints; refs stay in artifacts/state.json); CLI picks the batch
+ *   arbitrate refs <input.md> <code...>        print stored Doubao refs (source + translation + explanation per sentence) for the given codes
  *   arbitrate submit <payload.json>            validate one payload batch and merge into translations.json (CLI-exclusive writer)
  *   collect <input.md> <translations.json>   assemble the bilingual file atomically (translations.json is maintained by arbitrate)
  *   verify  <input.md> [output.md] [translations.json]  completeness check of the output, JSON report
@@ -280,7 +281,7 @@ if (cmd === "arbitrate") {
       ok: true,
       batch: picked,
       remainingBlocks: remainingCount(chunks, state, translations),
-      instructions: 'Echo each ack unchanged; keep termHits words untranslated; one sentence in, one sentence out. Every word must come from the Doubao translation or explanation — the CLI rejects unsourced words at submit. Doubao refs are NOT inline — read them from artifacts/state.json blocks[] (match entry by code) refs.<id>. See USING.md step 4.',
+      instructions: 'Echo each ack unchanged; keep termHits words untranslated; one sentence in, one sentence out. Every word must come from the Doubao translation or explanation — the CLI rejects unsourced words at submit. Doubao refs are NOT inline — run arbitrate refs <input.md> <codes...> with these batch codes to print them. See USING.md step 4.',
       payload,
     });
     process.exit(0);
@@ -342,7 +343,42 @@ if (cmd === "arbitrate") {
     process.exit(0);
   }
 
-  die("Usage: arbitrate next <input.md> [--batch N] | arbitrate submit <payload.json>");
+  if (sub === "refs") {
+    const { path } = readInput(process.argv[4]);
+    const codes = process.argv.slice(5);
+    if (codes.length === 0) die("Usage: arbitrate refs <input.md> <code...> — pass at least one block code");
+    const state = new State(cwd);
+    const blocks: Array<Record<string, unknown>> = [];
+    const missing: string[] = [];
+    for (const code of codes) {
+      const block = state.getBlock(code);
+      if (!block?.sentences?.length) {
+        missing.push(code);
+        continue;
+      }
+      const sentences: Array<Record<string, unknown>> = [];
+      const missingRefs: number[] = [];
+      for (const s of block.sentences) {
+        const ref = block.refs?.[s.id];
+        if (!ref) {
+          missingRefs.push(s.id);
+          continue;
+        }
+        sentences.push({ id: s.id, text: s.text, translation: ref.translation, explanation: ref.explanation });
+      }
+      const entry: Record<string, unknown> = { code, sentences };
+      if (missingRefs.length > 0) entry.missingRefs = missingRefs;
+      blocks.push(entry);
+    }
+    if (blocks.length === 0) {
+      console.error(JSON.stringify({ ok: false, missing, reason: "No known blocks with sentences — run split first and check the codes" }, null, 2));
+      process.exit(2);
+    }
+    out({ ok: true, blocks, missing, note: missing.length > 0 ? `Codes not found in state.json: ${missing.join(", ")}` : undefined });
+    process.exit(0);
+  }
+
+  die("Usage: arbitrate next <input.md> [--batch N] | arbitrate refs <input.md> <code...> | arbitrate submit <payload.json>");
 }
 
 // ---------- collect ----------

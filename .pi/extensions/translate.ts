@@ -309,7 +309,7 @@ export default function translateExtension(pi: ExtensionAPI) {
     name: "arbitrate_next",
     label: "arbitrate_next",
     description:
-      "Step 4a: get the next batch (CLI picks the blocks; default 5, max 10). Returns compact payload: id, text, ack (echo unchanged), termHits (keep untranslated). Doubao refs are NOT inline — read artifacts/state.json blocks[] (match entry by code) refs.<id> with the read tool.",
+      "Step 4a: get the next batch (CLI picks the blocks; default 5, max 10). Returns compact payload: id, text, ack (echo unchanged), termHits (keep untranslated). Doubao refs are NOT inline — call arbitrate_refs with these batch codes to print them.",
     parameters: Type.Object({
       inputMd: Type.String({ description: "Path to the source article, relative to the project root" }),
       batch: Type.Optional(Type.Number({ description: "Batch size, 1-10. Default 5. Do not exceed 10." })),
@@ -326,6 +326,31 @@ export default function translateExtension(pi: ExtensionAPI) {
         return result(r.output, false);
       } catch (err) {
         trip(`tool arbitrate_next crashed: ${err instanceof Error ? err.message : String(err)}`);
+        return result(refused(), true);
+      }
+    },
+  });
+
+  pi.registerTool({
+    name: "arbitrate_refs",
+    label: "arbitrate_refs",
+    description:
+      "Step 4 helper: print the stored Doubao references for the given block codes — per sentence: source text, raw translation, and explanation (the word pool you compose from). Call this with the batch codes from arbitrate_next instead of reading artifacts/state.json. Codes not found come back in the missing list; sentences without refs come back in the block's missingRefs.",
+    parameters: Type.Object({
+      inputMd: Type.String({ description: "Path to the source article, relative to the project root" }),
+      codes: Type.Array(Type.String(), { description: 'Block codes from the current arbitrate_next batch, e.g. ["000", "002", "004"]' }),
+    }),
+    async execute(_toolCallId, params, signal) {
+      if (latch.tripped) return result(refused(), true);
+      if (!gate.termsConfirmed) return result(gateRefused(), true);
+      try {
+        const p = params as { inputMd: string; codes: string[] };
+        if (p.codes.length === 0) return result("Pass at least one block code from the current arbitrate_next batch.", true);
+        const r = await runCli(pi, ["arbitrate", "refs", p.inputMd, ...p.codes], signal);
+        if (r.fatal || r.rejected) return result(r.output, true);
+        return result(r.output, false);
+      } catch (err) {
+        trip(`tool arbitrate_refs crashed: ${err instanceof Error ? err.message : String(err)}`);
         return result(refused(), true);
       }
     },
