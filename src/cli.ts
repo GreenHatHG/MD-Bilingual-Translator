@@ -366,7 +366,8 @@ if (cmd === "arbitrate") {
           missingRefs.push(s.id);
           continue;
         }
-        sentences.push({ id: s.id, text: s.text, translation: ref.translation, explanation: ref.explanation });
+        // explanation before translation: read the meaning first, the literal wording second
+        sentences.push({ id: s.id, text: s.text, explanation: ref.explanation, translation: ref.translation });
       }
       const entry: Record<string, unknown> = { code, sentences };
       if (missingRefs.length > 0) entry.missingRefs = missingRefs;

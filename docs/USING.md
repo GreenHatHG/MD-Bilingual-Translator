@@ -101,7 +101,8 @@ npx tsx src/cli.ts arbitrate next input.md [--batch N]
   `arbitrate refs <input.md> <code...>` for the batch codes: one entry per
   sentence with the source text, the raw translation, and the explanation.
   (Reading `artifacts/state.json` directly by guessed offset is fragile —
-  use this command.)
+  use this command.) Each entry gives the source text, then the
+  explanation, then the raw translation — read in that order.
 - For each sentence in the payload: compose the translation of `text`
   from the Doubao refs, echo `ack` unchanged, and keep every `termHits`
   word form untranslated in `text`. One sentence in, one sentence out —
@@ -145,9 +146,18 @@ unsourced word, per sentence.
   翻译/译文 section, its word notes, and its sense disambiguation ("X
   这里不是 A，而是 B"). You may take words from the explanation to
   replace words of the raw translation, and the other way round.
-- **Read the explanation first.** It usually carries Doubao's own
-  polished translation (look for a "翻译" / "译文" section) plus the
+- **Read the explanation first — always.** Refs come as explanation, then
+  raw translation. The explanation usually carries Doubao's own polished
+  meaning-level translation (look for a "翻译" / "译文" section) plus the
   word senses that tell you which candidate fits the real meaning.
+- **Prefer the explanation's meaning-level wording over the raw
+  translation's literal words.** Doubao's raw translation is deliberately
+  literal (e.g. `open-ended` → `开放式`, `write gates` → `写入闸门`); the
+  explanation explains the meaning behind them (`不限终止条件`,
+  `写入权限控制`) and usually renders the whole sentence more naturally.
+  When both offer a candidate, the explanation's reading wins unless you
+  have a concrete reason (terminology consistency, register mismatch) to
+  keep the raw one.
 - **Free assembly.** You choose the order, the sentence splits, and how
   the pieces join. What you may not do is introduce a word that appears
   in neither ref.

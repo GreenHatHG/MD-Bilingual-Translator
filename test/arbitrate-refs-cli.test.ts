@@ -55,8 +55,11 @@ test("arbitrate refs prints source + translation + explanation per sentence", ()
   assert.equal(out.blocks.length, 1);
   const sent = out.blocks[0].sentences[0];
   assert.ok(sent.text.length > 0);
-  assert.match(sent.translation, /^T:/);
   assert.match(sent.explanation, /^E:/);
+  assert.match(sent.translation, /^T:/);
+  // explanation must come before translation: read the meaning first, literal wording second
+  const keys = Object.keys(sent);
+  assert.ok(keys.indexOf("explanation") < keys.indexOf("translation"), `explanation must precede translation, got [${keys.join(", ")}]`);
   rmSync(dir, { recursive: true, force: true });
 });
 

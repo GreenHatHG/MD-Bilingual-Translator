@@ -335,7 +335,7 @@ export default function translateExtension(pi: ExtensionAPI) {
     name: "arbitrate_refs",
     label: "arbitrate_refs",
     description:
-      "Step 4 helper: print the stored Doubao references for the given block codes — per sentence: source text, raw translation, and explanation (the word pool you compose from). Call this with the batch codes from arbitrate_next instead of reading artifacts/state.json. Codes not found come back in the missing list; sentences without refs come back in the block's missingRefs.",
+      "Step 4 helper: print the stored Doubao references for the given block codes — per sentence: source text, then explanation, then raw translation (read the explanation first; it is the meaning-level word pool you compose from). Call this with the batch codes from arbitrate_next instead of reading artifacts/state.json. Codes not found come back in the missing list; sentences without refs come back in the block's missingRefs.",
     parameters: Type.Object({
       inputMd: Type.String({ description: "Path to the source article, relative to the project root" }),
       codes: Type.Array(Type.String(), { description: 'Block codes from the current arbitrate_next batch, e.g. ["000", "002", "004"]' }),
