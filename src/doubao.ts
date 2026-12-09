@@ -1,6 +1,7 @@
 /**
  * 豆包 HTTP 客户端：接入本地 doubao_server.js（doubao_hook 项目）。
- * - POST /translate {text, to:"zh"} → {ok, translation}
+ * - POST /translate {text, to:"zh", service:"1"} → {ok, translation}
+ *   service:"1" 走 AI 翻译通道（机器通道译文质量差，参考 pi-extension-doubao-translate）
  * - POST /explain   {text}          → {ok, explanation}
  * 失败（网络 / HTTP 非 2xx / ok:false）时重试，最终失败直接 throw —— 豆包参考
  * 是硬性前置（用户决策：a），绝不静默降级。
@@ -37,7 +38,7 @@ export function createDoubao(config: Config) {
     /** 直译 + 完整解释，串行取回（用户决策：不并行），任一失败即 throw */
     async reference(text: string): Promise<DoubaoResult> {
       return {
-        translation: await call("translate", "/translate", { text, to: "zh" }),
+        translation: await call("translate", "/translate", { text, to: "zh", service: "1" }),
         explanation: await call("explain", "/explain", { text }),
       };
     },
