@@ -7,41 +7,134 @@
  *
  * Error model (decided): validation failures (CLI exit 2) return the problems
  * list as a normal error result the model fixes and resubmits. Fatal failures
- * (CLI crash, Doubao service down) trip a latch — every workflow tool then
- * refuses until the user relaunches, because there is no shell escape hatch.
+ * (CLI crash, Doubao service down) return an error result too — bash is in the
+ * tool set, so the model can inspect/fix on its own; no latch needed.
+ *
+ * Every workflow tool wraps its CLI call with pre-call and post-call checks
+ * (see checkInput / postCheck): the contract is verified by code, not by trust.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
+
+function readJson(relPath: string): unknown | null {
+  const p = resolve(relPath);
+  if (!existsSync(p)) return null;
+  try {
+    return JSON.parse(readFileSync(p, "utf8"));
+  } catch {
+    return null;
+  }
+}
 
 const CLI = ["npx", "tsx", "src/cli.ts"] as const;
 const TIMEOUT_MS = 60 * 60 * 1000; // Doubao calls can take minutes per sentence
 
-const latch = { tripped: false, reason: "" };
 // Terms gate: doubao/arbitrate_next refuse until terms_set succeeded this session.
 // The confirm dialog inside terms_set is the human checkpoint; the gate closes the skip path.
 const gate = { termsConfirmed: false };
 
-function trip(reason: string) {
-  latch.tripped = true;
-  latch.reason = reason;
+/** Check input file exists and is .md, relative to the project root, before any CLI call. */
+function checkInput(inputMd: string): string | null {
+  if (typeof inputMd !== "string" || !inputMd.trim()) return "inputMd is required";
+  if (inputMd.includes("..")) return "inputMd must be a repo-relative path, not a parent escape";
+  if (!/\.md$/i.test(inputMd)) return `inputMd must be a .md file, got: ${inputMd}`;
+  if (!existsSync(resolve(inputMd)))
+    return `input file not found: ${inputMd} (resolve it against the project root)`;
+  return null;
 }
 
-function refused() {
-  return `ABORTED — a fatal error already occurred, do not retry or improvise: ${latch.reason}. Wait for the user to fix it and relaunch.`;
+/**
+ * Pre-call check for arbitrate_submit: payload must be
+ * {"<code>": {"<sentenceId>": {"text": string, "ack": string}}}.
+ * Returns a problem string, or null when the shape is right.
+ */
+function checkPayloadShape(submission: unknown): string | null {
+  if (!submission || typeof submission !== "object" || Array.isArray(submission))
+    return "payload must be an object: {\"<code>\": {\"<sentenceId>\": {\"text\", \"ack\"}}}";
+  for (const [code, sentences] of Object.entries(submission as Record<string, unknown>)) {
+    if (!sentences || typeof sentences !== "object" || Array.isArray(sentences))
+      return `block ${code}: expected an object of sentenceId → {text, ack}`;
+    for (const [sid, t] of Object.entries(sentences as Record<string, unknown>)) {
+      const v = t as { text?: unknown; ack?: unknown };
+      if (!t || typeof t !== "object") return `${code} sentence ${sid}: expected {text, ack}`;
+      if (typeof v.text !== "string" || !v.text.trim()) return `${code} sentence ${sid}: "text" must be a non-empty string`;
+      if (typeof v.ack !== "string") return `${code} sentence ${sid}: "ack" must be the fingerprint string echoed from arbitrate_next`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Post-call check: verify the CLI actually did what the step promises.
+ * Returns a problem string, or null when the side effect is confirmed.
+ */
+async function postCheck(
+  pi: ExtensionAPI,
+  tool: string,
+  args: string[],
+  output: string,
+): Promise<string | null> {
+  if (tool === "split") {
+    const state = readJson("artifacts/state.json") as { inputFile?: string } | null;
+    if (!state?.inputFile) return "post-check failed: split ran ok but artifacts/state.json has no inputFile";
+    return null;
+  }
+  if (tool === "terms_set") {
+    const saved = readJson("artifacts/terms.json") as unknown;
+    if (!Array.isArray(saved)) return "post-check failed: terms ran ok but artifacts/terms.json is not a list";
+    return null;
+  }
+  if (tool === "doubao") {
+    let parsed: { ok?: boolean } | null = null;
+    try {
+      parsed = JSON.parse(output) as { ok?: boolean };
+    } catch {
+      /* non-JSON stdout is caught below */
+    }
+    if (parsed?.ok !== true) return "post-check failed: doubao exited 0 but stdout is not {ok:true}";
+    return null;
+  }
+  if (tool === "arbitrate_submit") {
+    // The merge is the side effect; re-derive progress from translations.json.
+    const tr = readJson("translations.json") as Record<string, unknown> | null;
+    if (!tr || typeof tr !== "object") return "post-check failed: submit ran ok but translations.json is missing or not an object";
+    return null;
+  }
+  if (tool === "collect") {
+    const inputMd = args[1];
+    const expected = basename(inputMd).replace(/\.md$/i, "") + ".bilingual.md";
+    if (!existsSync(resolve(dirname(inputMd), expected)))
+      return `post-check failed: collect ran ok but ${expected} not found next to the source`;
+    return null;
+  }
+  if (tool === "verify") {
+    let parsed: { ok?: boolean; problems?: string[] } | null = null;
+    try {
+      parsed = JSON.parse(output) as { ok?: boolean; problems?: string[] };
+    } catch {
+      /* fall through */
+    }
+    if (parsed?.ok !== true)
+      return parsed?.problems?.length
+        ? `verify reported ${parsed.problems.length} problem(s) — fix them and re-run collect + verify`
+        : "verify exited 0 but its report is not ok:true — treat as failed";
+    return null;
+  }
+  return null;
 }
 
 type Outcome =
-  | { fatal: false; rejected: false; output: string }
-  | { fatal: false; rejected: true; output: string }
-  | { fatal: true; output: string };
+  | { rejected: false; output: string }
+  | { rejected: true; output: string };
 
 async function runCli(pi: ExtensionAPI, args: string[], signal?: AbortSignal): Promise<Outcome> {
   const result = await pi.exec(CLI[0], [...CLI.slice(1), ...args], { signal, timeout: TIMEOUT_MS });
-  if (result.code === 0) return { fatal: false, rejected: false, output: result.stdout };
-  if (result.code === 2) return { fatal: false, rejected: true, output: (result.stderr || result.stdout).trim() };
-  trip(`CLI exited ${result.code} on: ${args.join(" ")}\n${(result.stderr || result.stdout).trim()}`);
-  return { fatal: true, output: refused() };
+  if (result.code === 0) return { rejected: false, output: result.stdout };
+  // Exit 2 = validation problems; other failures surface as errors the model can fix (bash is available).
+  return { rejected: true, output: (result.stderr || result.stdout).trim() || `CLI exited ${result.code}` };
 }
 
 function result(text: string, isError: boolean) {
@@ -146,7 +239,7 @@ export default function translateExtension(pi: ExtensionAPI) {
       inputMd: Type.String({ description: "Path to the source article, relative to the project root (e.g. pending-translation/foo.md)" }),
     });
 
-  /** Simple pass-through tools: one CLI call, contract = exit code + stdout. */
+  /** Simple pass-through tools: one CLI call, wrapped in pre-call and post-call checks. */
   const simpleTool = (
     name: string,
     description: string,
@@ -161,16 +254,20 @@ export default function translateExtension(pi: ExtensionAPI) {
       // schema 变成 properties:{} ，模型的 inputMd 会被校验层丢弃（undefined）
       parameters: Type.Object(params),
       async execute(_toolCallId, params, signal) {
-        if (latch.tripped) return result(refused(), true);
+        const p = params as Params;
+        // Pre-call check: fail fast on a bad input path, before spawning the CLI.
+        const preErr = checkInput(p.inputMd);
+        if (preErr) return result(`${name} — pre-call check: ${preErr}`, true);
         try {
-          const r = await runCli(pi, argsOf(params as Params), signal);
-          // Exit 2 = validation problems; a normal, fixable error for the model.
-          if (!r.fatal && r.rejected) return result(r.output, true);
-          if (r.fatal) return result(r.output, true);
+          const args = argsOf(p);
+          const r = await runCli(pi, args, signal);
+          if (r.rejected) return result(r.output, true);
+          // Post-call check: confirm the side effect the step promises.
+          const postErr = await postCheck(pi, name, args, r.output);
+          if (postErr) return result(postErr, true);
           return result(r.output, false);
         } catch (err) {
-          trip(`tool ${name} crashed: ${err instanceof Error ? err.message : String(err)}`);
-          return result(refused(), true);
+          return result(`tool ${name} crashed: ${err instanceof Error ? err.message : String(err)}`, true);
         }
       },
     });
@@ -211,8 +308,14 @@ export default function translateExtension(pi: ExtensionAPI) {
       persist: Type.Optional(Type.Array(Type.String(), { description: "Words the user explicitly asked to remember for future articles (appended to global terms.json)" })),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      if (latch.tripped) return result(refused(), true);
       const p = params as { inputMd: string; terms: string[]; persist?: string[] };
+      // Pre-call checks: input path, then the terms list itself.
+      const preErr = checkInput(p.inputMd);
+      if (preErr) return result(`terms_set — pre-call check: ${preErr}`, true);
+      if (!Array.isArray(p.terms) || p.terms.length === 0 || p.terms.some((t) => typeof t !== "string" || !t.trim()))
+        return result("terms_set — pre-call check: terms must be a non-empty list of non-empty strings", true);
+      if (p.persist && (!Array.isArray(p.persist) || p.persist.some((t) => typeof t !== "string" || !t.trim())))
+        return result("terms_set — pre-call check: persist, when passed, must be a list of non-empty strings", true);
       try {
         // Human checkpoint (TUI only; headless -p runs have no UI and are user-launched).
         if (ctx.hasUI) {
@@ -237,7 +340,9 @@ export default function translateExtension(pi: ExtensionAPI) {
         const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "terms-")), "terms.json");
         fs.writeFileSync(file, JSON.stringify(p.terms, null, 2));
         const r = await runCli(pi, ["terms", p.inputMd, file], signal);
-        if (r.fatal || r.rejected) return result(r.output, true);
+        if (r.rejected) return result(r.output, true);
+        const postErr = await postCheck(pi, "terms_set", [], r.output);
+        if (postErr) return result(postErr, true);
         if (p.persist?.length) {
           // User-confirmed additions to the global list; merge without duplicates.
           const globalPath = path.resolve("terms.json");
@@ -249,8 +354,7 @@ export default function translateExtension(pi: ExtensionAPI) {
         gate.termsConfirmed = true;
         return result(r.output, false);
       } catch (err) {
-        trip(`tool terms_set crashed: ${err instanceof Error ? err.message : String(err)}`);
-        return result(refused(), true);
+        return result(`tool terms_set crashed: ${err instanceof Error ? err.message : String(err)}`, true);
       }
     },
   });
@@ -276,7 +380,9 @@ export default function translateExtension(pi: ExtensionAPI) {
       return p.render(theme, expanded, isPartial);
     },
     async execute(_toolCallId, params, signal, onUpdate) {
-      if (latch.tripped) return result(refused(), true);
+      const p = params as { inputMd: string };
+      const preErr = checkInput(p.inputMd);
+      if (preErr) return result(`doubao — pre-call check: ${preErr}`, true);
       if (!gate.termsConfirmed) return result(gateRefused(), true);
       try {
         onUpdate?.({ content: [{ type: "text", text: "Fetching Doubao references (serial; can take many minutes)…" }], details: {} });
@@ -296,11 +402,13 @@ export default function translateExtension(pi: ExtensionAPI) {
           );
         }
         const resultText = proc.code === 0 ? proc.stdout : (proc.stderr || proc.stdout).trim();
-        if (proc.code !== 0) trip(`CLI exited ${proc.code} on: doubao\n${resultText}`);
-        return { content: [{ type: "text" as const, text: proc.code === 0 ? resultText : refused() }], details: { progress }, isError: proc.code !== 0 };
+        if (proc.code !== 0) return { content: [{ type: "text" as const, text: resultText }], details: { progress }, isError: true };
+        // Post-call check: exit 0 must mean the final {ok:true} report.
+        const postErr = await postCheck(pi, "doubao", ["doubao", p.inputMd, "-a"], proc.stdout);
+        if (postErr) return result(postErr, true);
+        return { content: [{ type: "text" as const, text: resultText }], details: { progress }, isError: false };
       } catch (err) {
-        trip(`tool doubao crashed: ${err instanceof Error ? err.message : String(err)}`);
-        return result(refused(), true);
+        return result(`tool doubao crashed: ${err instanceof Error ? err.message : String(err)}`, true);
       }
     },
   });
@@ -315,18 +423,20 @@ export default function translateExtension(pi: ExtensionAPI) {
       batch: Type.Optional(Type.Number({ description: "Batch size, 1-10. Default 5. Do not exceed 10." })),
     }),
     async execute(_toolCallId, params, signal) {
-      if (latch.tripped) return result(refused(), true);
+      const p = params as { inputMd: string; batch?: number };
+      const preErr = checkInput(p.inputMd);
+      if (preErr) return result(`arbitrate_next — pre-call check: ${preErr}`, true);
       if (!gate.termsConfirmed) return result(gateRefused(), true);
+      if (p.batch !== undefined && (!Number.isInteger(p.batch) || p.batch < 1 || p.batch > 10))
+        return result("arbitrate_next — pre-call check: batch must be an integer 1-10", true);
       try {
-        const p = params as { inputMd: string; batch?: number };
         const args = ["arbitrate", "next", p.inputMd];
         if (p.batch !== undefined) args.push("--batch", String(p.batch));
         const r = await runCli(pi, args, signal);
-        if (r.fatal || r.rejected) return result(r.output, true);
+        if (r.rejected) return result(r.output, true);
         return result(r.output, false);
       } catch (err) {
-        trip(`tool arbitrate_next crashed: ${err instanceof Error ? err.message : String(err)}`);
-        return result(refused(), true);
+        return result(`tool arbitrate_next crashed: ${err instanceof Error ? err.message : String(err)}`, true);
       }
     },
   });
@@ -341,17 +451,17 @@ export default function translateExtension(pi: ExtensionAPI) {
       codes: Type.Array(Type.String(), { description: 'Block codes from the current arbitrate_next batch, e.g. ["000", "002", "004"]' }),
     }),
     async execute(_toolCallId, params, signal) {
-      if (latch.tripped) return result(refused(), true);
+      const p = params as { inputMd: string; codes: string[] };
+      const preErr = checkInput(p.inputMd);
+      if (preErr) return result(`arbitrate_refs — pre-call check: ${preErr}`, true);
       if (!gate.termsConfirmed) return result(gateRefused(), true);
       try {
-        const p = params as { inputMd: string; codes: string[] };
         if (p.codes.length === 0) return result("Pass at least one block code from the current arbitrate_next batch.", true);
         const r = await runCli(pi, ["arbitrate", "refs", p.inputMd, ...p.codes], signal);
-        if (r.fatal || r.rejected) return result(r.output, true);
+        if (r.rejected) return result(r.output, true);
         return result(r.output, false);
       } catch (err) {
-        trip(`tool arbitrate_refs crashed: ${err instanceof Error ? err.message : String(err)}`);
-        return result(refused(), true);
+        return result(`tool arbitrate_refs crashed: ${err instanceof Error ? err.message : String(err)}`, true);
       }
     },
   });
@@ -366,18 +476,20 @@ export default function translateExtension(pi: ExtensionAPI) {
       merge: Type.Optional(Type.Boolean({ description: "Merge mode: submit only the rejected sentences to fix (ids must be a subset of the batch). Use after a rejection; default false = full-batch exact submit." })),
     }),
     async execute(_toolCallId, params, signal) {
-      if (latch.tripped) return result(refused(), true);
+      // Pre-call check: parse the payload here so a bad one never reaches the CLI.
+      let submission: unknown;
       try {
-        let submission: unknown;
-        try {
-          submission = JSON.parse((params as { payloadJson: string }).payloadJson);
-        } catch (err) {
-          // Not fatal: nothing was merged, the model can fix the JSON and retry.
-          return result(
-            `Payload is not valid JSON: ${err instanceof Error ? err.message : err}. Fix payloadJson and resubmit — nothing was merged.`,
-            true,
-          );
-        }
+        submission = JSON.parse((params as { payloadJson: string }).payloadJson);
+      } catch (err) {
+        // Nothing was merged; the model can fix the JSON and retry.
+        return result(
+          `Payload is not valid JSON: ${err instanceof Error ? err.message : err}. Fix payloadJson and resubmit — nothing was merged.`,
+          true,
+        );
+      }
+      const shapeErr = checkPayloadShape(submission);
+      if (shapeErr) return result(`arbitrate_submit — pre-call check: ${shapeErr}`, true);
+      try {
         const fs = await import("node:fs");
         const os = await import("node:os");
         const path = await import("node:path");
@@ -386,11 +498,12 @@ export default function translateExtension(pi: ExtensionAPI) {
         const args = ["arbitrate", "submit", file];
         if ((params as { merge?: boolean }).merge) args.push("--merge");
         const r = await runCli(pi, args, signal);
-        if (r.fatal || r.rejected) return result(r.output, true);
+        if (r.rejected) return result(r.output, true);
+        const postErr = await postCheck(pi, "arbitrate_submit", args, r.output);
+        if (postErr) return result(postErr, true);
         return result(r.output, false);
       } catch (err) {
-        trip(`tool arbitrate_submit crashed: ${err instanceof Error ? err.message : String(err)}`);
-        return result(refused(), true);
+        return result(`tool arbitrate_submit crashed: ${err instanceof Error ? err.message : String(err)}`, true);
       }
     },
   });

@@ -6,7 +6,7 @@
 PI_TRANSLATE_MODE=1 exec pi \
   --no-extensions \
   --no-context-files \
-  --tools "read,grep,split,terms_set,doubao,arbitrate_next,arbitrate_submit,collect,verify" \
+  --tools "read,grep,bash,split,terms_set,doubao,arbitrate_next,arbitrate_refs,arbitrate_submit,collect,verify" \
   -e .pi/extensions/translate.ts \
   -e .pi/extensions/translate-prompt.ts \
   "$@"
