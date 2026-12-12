@@ -146,6 +146,54 @@ test("markdown, placeholders, punctuation, term-hit forms and source names are e
   assert.deepEqual(problems, []);
 });
 
+test("pure grammatical particles outside the pool are exempt", () => {
+  // 池里没有「就/的/了」，但它们是纯虚词，补足通顺不算自造词。
+  // 删掉 FUNCTION_WORDS 豁免本测试必须变红（变异测试）。
+  const ref2: DoubaoResult = { translation: "这里使用 subagents", explanation: "说明" };
+  const problems = validateBlock({
+    code: "004",
+    sentences: [{ id: 1, text: "Just use subagents here. " }],
+    refs: { 1: ref2 },
+    termHits: {},
+    submitted: {
+      "1": { text: "这里就使用 subagents 的了", ack: ackOf(ref2.translation) },
+    },
+  });
+  assert.deepEqual(problems, []);
+});
+
+test("content connectives and content words are still rejected", () => {
+  // 加上/并且是内容连词，各自是内容词 —— 不在虚词豁免之列，必须拒绝。
+  const ref2: DoubaoResult = { translation: "这里使用 subagents", explanation: "说明" };
+  const problems = validateBlock({
+    code: "004",
+    sentences: [{ id: 1, text: "Use subagents here. " }],
+    refs: { 1: ref2 },
+    termHits: {},
+    submitted: {
+      "1": { text: "这里使用 subagents 加上各自", ack: ackOf(ref2.translation) },
+    },
+  });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0]!.reason, /加上/);
+  assert.match(problems[0]!.reason, /各自/);
+});
+
+test("unsourced-word rejection points to pool substitution first", () => {
+  const ref2: DoubaoResult = { translation: "这里使用 subagents", explanation: "说明" };
+  const problems = validateBlock({
+    code: "004",
+    sentences: [{ id: 1, text: "Use subagents here. " }],
+    refs: { 1: ref2 },
+    termHits: {},
+    submitted: {
+      "1": { text: "这里使用神秘代码", ack: ackOf(ref2.translation) },
+    },
+  });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0]!.reason, /pick a substitute from this sentence's refs pool/);
+});
+
 test("blockDone requires every sentence non-empty", () => {
   assert.equal(blockDone({}, "004", sentences), false);
   assert.equal(blockDone({ "004": { "1": "你好 ⟦0⟧ 世界。", "2": " " } }, "004", sentences), false);

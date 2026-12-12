@@ -134,10 +134,12 @@ npx tsx src/cli.ts arbitrate submit <fixed.json> --merge
 
 How to use the two Doubao results — **composition, not invention**:
 
-**Every word in your final text must come from Doubao's two outputs for
-that sentence: the raw translation (`translation`) and the explanation
-(`explanation`). You are the matchmaker: you pick words from this pool
-and assemble them. You never use a word that appears in neither.**
+**Every content word in your final text must come from Doubao's two
+outputs for that sentence: the raw translation (`translation`) and the
+explanation (`explanation`). You are the matchmaker: you pick words
+from this pool and assemble them. You never use a content word that
+appears in neither. Pure grammatical particles (的 了 就 都 也 …) are
+the one exception — use them freely to make the text flow.**
 The CLI enforces this at `arbitrate submit`: exit 2 lists every
 unsourced word, per sentence.
 
@@ -159,22 +161,30 @@ unsourced word, per sentence.
   have a concrete reason (terminology consistency, register mismatch) to
   keep the raw one.
 - **Free assembly.** You choose the order, the sentence splits, and how
-  the pieces join. What you may not do is introduce a word that appears
-  in neither ref.
+  the pieces join. What you may not do is introduce a content word that
+  appears in neither ref (grammatical particles are exempt).
 - **Connectives and notes follow the same rule.** You may add connective
   words between sentences and a short `（注：…）` inside a sentence —
-  but only with words that appear in the refs. If the pool has no
-  suitable connective or note wording, add nothing.
-- **Terms and source names are the only non-Doubao words.** Word forms
-  the term rules force you to keep (the `termHits` list, plural and
-  variant forms included) and English names that appear in the source
-  sentence stay by rule; their source is the source text, not Doubao.
-- **Pool too thin or wrong? Re-fetch, never invent.** If the two refs
-  lack a word the sentence needs, or both candidates are wrong, re-run
-  `doubao <code>` for that block — every fetch is a fresh pool. If a
-  re-fetch still cannot give you what you need, report the sentence and
-  its refs to the user honestly instead of filling the gap with your own
-  words.
+  but only with words that appear in the refs, plus grammatical
+  particles. If the pool has no suitable connective or note wording,
+  add nothing.
+- **Terms, source names, and grammatical particles are the only
+  non-Doubao words.** Word forms the term rules force you to keep (the
+  `termHits` list, plural and variant forms included) and English names
+  that appear in the source sentence stay by rule; their source is the
+  source text, not Doubao. Pure grammatical particles need no source.
+  Content connectives (加上, 并且, 而且) and content words still must
+  come from the refs.
+- **Rejected for an unsourced word? Substitute from the pool first.**
+  When `arbitrate submit` rejects a word, first look for a substitute in
+  that sentence's refs — this fixes almost every rejection. Re-fetch
+  (`doubao <code>`) only when the pool genuinely lacks a word the
+  sentence needs or both candidates are wrong; a fresh fetch usually
+  returns the same pool shape. Pure grammatical particles (的 了 就 都
+  也 …) are exempt from the check, so use them freely to make the text
+  flow. If a re-fetch still cannot give you what you need, report the
+  sentence and its refs to the user honestly instead of filling the gap
+  with your own words.
 - **One sentence in, one sentence out.** Do not move content between
   sentences, do not merge or split ids. (The CLI enforces this: ids
   must match the split exactly.)
@@ -221,7 +231,8 @@ simplified Chinese. Output JSON.
 - Inside a sentence you may split a long English sentence or reorder
   clauses; between sentences you may add connective words. Connective
   words must come from the Doubao refs of the sentence they follow
-  (see step 4 — the pool rule applies to them too).
+  (see step 4 — the pool rule applies to them too; pure grammatical
+  particles like 和/与/就 are exempt).
 - Do not move content from one sentence into another. Do not merge or
   split ids.
 - Match register and tone: keep the original's casualness, emotional
@@ -258,7 +269,8 @@ simplified Chinese. Output JSON.
 - If the Doubao explanation gives key background the reader needs
   (jargon, metaphor, cultural reference), you may add a short
   `（注：xxx）` inside that sentence's translation — written with words
-  that appear in that sentence's Doubao refs (see step 4).
+  that appear in that sentence's Doubao refs, plus pure grammatical
+  particles (see step 4).
 - When not needed, add nothing. No stacked notes.
 
 ## Chinese typography

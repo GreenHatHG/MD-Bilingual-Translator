@@ -24,6 +24,14 @@ export function hasLinkSyntax(text: string): boolean {
 
 const wordSeg = new Intl.Segmenter("zh", { granularity: "word" });
 
+/** 纯语法虚词豁免：拼装时补足通顺所用的助词/副词，不算自造词。
+ *  只限虚词——内容词（各自、路径）与内容连词（加上、并且）不在此列，仍然拒绝。 */
+const FUNCTION_WORDS = new Set([
+  "的", "了", "着", "过", "和", "与", "及", "或", "等", "被",
+  "把", "对", "于", "之", "其", "这", "那", "就", "都", "也",
+  "还", "已", "将", "个", "一", "些", "是", "在", "有", "为",
+]);
+
 /**
  * 用词出处校验：译文里的每个词都必须能在豆包翻译或解释里找到（子串匹配）。
  * agent 只负责拼装，不造词。豁免（出处是源文，不是豆包）：⟦n⟧ 占位符（另有
@@ -49,6 +57,7 @@ export function foreignWords(text: string, pool: string, source: string, keepFor
     if (!word || /^[\p{P}\p{S}\s]+$/u.test(word)) continue;
     const lower = word.toLowerCase();
     if (exempt.has(lower)) continue;
+    if (FUNCTION_WORDS.has(word)) continue;
     if (lowerPool.includes(lower)) continue;
     if (/^[a-z0-9][a-z0-9'’.-]*$/i.test(word)
         && new RegExp(`(?<![\\w-])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i").test(source)) continue;
@@ -160,7 +169,7 @@ export function validateBlock(input: BlockCheck): Array<{ sentenceId: number; re
     if (foreign.length > 0) {
       problems.push({
         sentenceId: s.id,
-        reason: `words with no source in the Doubao translation/explanation: ${foreign.join("、")} — compose only from refs.<id>; re-run doubao ${input.code} for a fresh pool if a needed word is missing`,
+        reason: `words with no source in the Doubao translation/explanation: ${foreign.join("、")} — pick a substitute from this sentence's refs pool (translation/explanation); re-run doubao ${input.code} only if the pool genuinely lacks a needed word`,
       });
     }
   }

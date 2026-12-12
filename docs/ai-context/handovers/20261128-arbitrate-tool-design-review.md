@@ -1,6 +1,6 @@
 ---
 created_at: 2026-11-28
-updated_at: 2026-11-28
+updated_at: 2026-12-12
 topic: arbitrate-tool-design-review
 status: pending
 affected_modules: [src/cli.ts, src/arbitrate.ts, .pi/extensions/translate.ts, docs/USING.md, src/doubao.ts]
@@ -14,7 +14,7 @@ A full translation session (67 blocks, 14 batches, ~130 sentences) ran
 end-to-end and succeeded (67/67 merged, verify clean), but a review of its
 transcript found tool-design and LLM-call-pattern issues that cost extra rounds
 and tokens. This document lists every issue with its planned fix. Units A, B,
-and D are implemented and verified; Units C, E, F are planned but NOT coded. See
+C, and D are implemented and verified; Units E and F are planned but NOT coded. See
 `20261128-arbitrate-payload-contract.md` for the Unit A detail,
 `20261128-arbitrate-refs-command.md` for the Unit B detail, and
 `20261128-arbitrate-merge-mode.md` for the Unit D detail.
@@ -70,12 +70,14 @@ removed or committed — see `20261124-untracked-terms-json-breaks-tests.md`.
 - **Unit B (done, verified)**: Implemented as `arbitrate refs <input.md>
   <code...>` + the `arbitrate_refs` tool; replaces all offset-guessed
   state.json reads. Full detail: `20261128-arbitrate-refs-command.md`.
-- **Unit C (planned)**: In `src/arbitrate.ts` `foreignWords`, add a narrow
-  `FUNCTION_WORDS` exemption (pure grammatical particles only: 的 了 着 过 和 与
-  及 或 等 被 把 对 于 之 其 这 那 就 都 也 还 已 将 个 一 些 是 在 有 为), and
-  change the unsourced-word rejection reason to "pick a substitute from this
-  sentence's refs pool". Do NOT exempt content connectives (加上, 并且, 而且) or
-  content words — see `20261124-word-provenance-check.md`.
+- **Unit C (done 2026-12-12, verified)**: `src/arbitrate.ts` `foreignWords`
+  now exempts 30 pure grammatical particles through `FUNCTION_WORDS`; the
+  rejection reason recommends pool substitution first and re-fetch only for a
+  real pool gap. Content connectives (加上, 并且, 而且) and content words remain
+  rejected. Three tests cover the exemption, continued content rejection, and
+  message wording. Independent verification PASS: 18/18 arbitrate tests, clean
+  build, mutation check, and behavior probes. Full detail and the documentation
+  consistency pitfalls: `20261124-word-provenance-check.md`.
 - **Unit D (done, verified)**: Merge mode for rejections. `exact: false` on
   `validateBlock` (validate only submitted ids, reject unknown ids, skip the
   full-set match); `--merge` on `arbitrate submit` in `src/cli.ts` (merge
