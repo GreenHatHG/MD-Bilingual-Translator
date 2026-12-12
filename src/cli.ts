@@ -423,7 +423,16 @@ if (cmd === "collect") {
       .split("\n")
       .map((_, i) => (lineIds[i] ?? []).map((id) => restore(t[String(id)]!).trim()).join(" "))
       .join("\n");
-    outParts.push(c.raw, "\n\n", translationBlock);
+    // Headings translate inline: "## Title 译文" on one line. No inserted
+    // blank lines — the gap chunk after it provides the line break + spacing.
+    // Setext headings ("Title" + "==") and multi-line translations can't join
+    // inline without breaking the marker line, so they fall back to block form.
+    const atxSingle = c.kind === "heading" && /^#{1,6} /.test(c.raw) && !translationBlock.includes("\n");
+    if (atxSingle) {
+      outParts.push(`${c.raw.replace(/[ \t]+$/, "")} ${translationBlock.trim()}`);
+    } else {
+      outParts.push(c.raw, "\n\n", translationBlock);
+    }
   }
   if (!outParts.at(-1)?.endsWith("\n")) outParts.push("\n");
 

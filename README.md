@@ -1,7 +1,9 @@
 # MD-Bilingual-Translator
 
 Translate an English blog post (Markdown) into a bilingual document:
-original block, then a blank line, then the translated block.
+original block, then a blank line, then the translated block. Headings
+differ — the translation goes on the same line after the English:
+`## Title 译文`.
 
 This project is **not one auto-running pipeline**. The mechanical steps
 (chunking, sentence split, Doubao calls, assembly, verification) are five
