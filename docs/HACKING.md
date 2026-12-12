@@ -10,19 +10,17 @@ Six CLI subcommands in `src/cli.ts`, one flow:
 split → terms → (per batch) arbitrate next/submit → collect → verify
 ```
 
-- `split` chunks the Markdown and splits sentences; both land in
-  `artifacts/state.json`. A new run also clears last run's
-  `translations.json` and `artifacts/terms.json` (stale state can never
-  leak into a new article).
-- `terms` validates the user-confirmed **article list** (strict: a word
-  absent from the source → exit 2) and writes it to
-  `artifacts/terms.json`. The **global list** `<cwd>/terms.json` is
-  persistent across articles and exempt from the missing check.
+- `split` writes `<article>.artifacts/state.json` next to the source.
+  Re-running it for unchanged source preserves refs, translations, and
+  article terms. A source hash mismatch refuses the run without writes.
+- `terms` validates the user-confirmed **article list** and writes
+  `<article>.artifacts/terms.json`. The **global list** `<cwd>/terms.json`
+  persists across articles and is exempt from the missing check.
 - `doubao` fetches /translate + /explain per sentence, serial, saved to
   disk after every sentence (resume support).
 - `arbitrate next` picks the next un-arbitrated batch (CLI-chosen, cap
   10) and prints source + ack fingerprints (refs stay in
-  `artifacts/state.json`); `arbitrate refs <code...>` prints the stored
+  `<article>.artifacts/state.json`); `arbitrate refs <code...>` prints the stored
   Doubao refs for the given codes so the agent never reads state.json by
   guessed offset; `arbitrate submit` validates a payload (ids, ack, terms,
   placeholders, word provenance) and is the only writer of
@@ -45,7 +43,7 @@ split → terms → (per batch) arbitrate next/submit → collect → verify
 | `src/markdown.ts` | `splitIntoChunks`: remark AST → ordered blocks. Only top-level nodes. |
 | `src/sentence.ts` | `splitBlockIntoSentences`: per-line ICU split, mask/restore of ⟦n⟧ placeholders (link URLs are dropped at split; link text is visible, translatable text). |
 | `src/doubao.ts` | `createDoubao`: serial HTTP client, retries with backoff, throws `DoubaoError` on final failure (no fallback). Also `health()`. |
-| `src/state.ts` | `State`: `artifacts/state.json` read/write. Blocks stored as a code-sorted array (old Record format auto-migrates on load). Global JSON file, flushed on every record. |
+| `src/state.ts` | `State`: per-article `<article>.artifacts/state.json` read/write. Blocks stored as a code-sorted array (old Record format auto-migrates on load). Flushed on every record. |
 | `src/env.ts` | `.env` parsing → `Config` (doubaoBaseUrl, doubaoRetries, doubaoTimeoutMs). |
 
 Dependencies are only `remark-parse`, `remark-gfm`,

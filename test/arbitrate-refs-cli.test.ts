@@ -29,7 +29,7 @@ function sandbox(): string {
 function sandboxSplitted(dir: string, withRefs: boolean): string[] {
   writeFileSync(join(dir, "in.md"), "First sentence here.\n\nSecond paragraph here.\n");
   execFileSync("npx", ["tsx", join(process.cwd(), "src/cli.ts"), "split", "in.md"], { cwd: dir, encoding: "utf8", timeout: 60_000 });
-  const statePath = join(dir, "artifacts/state.json");
+  const statePath = join(dir, "in.artifacts/state.json");
   const state = JSON.parse(readFileSync(statePath, "utf8"));
   const codes = state.blocks.filter((b: { sentences?: unknown[] }) => b.sentences?.length).map((b: { code: string }) => b.code);
   if (withRefs) {

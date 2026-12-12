@@ -1,14 +1,15 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { basename, dirname, resolve } from "node:path";
 import type { Sentence } from "./sentence.js";
 import type { DoubaoResult } from "./doubao.js";
 
 /**
- * 断点续跑状态目录（artifacts/）：豆包参考是最贵的一步（解释可达数分钟/句），
+ * 断点续跑状态目录（<article>.artifacts/）：豆包参考是最贵的一步（解释可达数分钟/句），
  * 每句取回后立刻落盘，中断重跑直接复用。纯 JSON 文件，agent 也能直接读。
  *
  * 结构：
- *   artifacts/state.json                     —— 全局：输入文件、按 code 升序的块数组（含拆句与豆包参考）
+ *   <article>.artifacts/state.json —— 输入文件、source hash、按 code 升序的块数组（含拆句与豆包参考）
  */
 export interface BlockState {
   sentences?: Sentence[];
@@ -22,12 +23,20 @@ export interface BlockEntry extends BlockState {
 
 export interface GlobalState {
   inputFile?: string;
+  sourceHash?: string;
   /** 按 code 升序的数组。必须用数组：对象键会被 JSON.stringify 重排（整数键前置），
    *  导致 "100".."132" 排到 "000".."098" 前面，agent 顺序读取时拿到错位的块。 */
   blocks: BlockEntry[];
 }
 
-const STATE_DIR = "artifacts";
+export function artifactDir(inputPath: string): string {
+  const name = basename(inputPath).replace(/\.md$/i, "");
+  return resolve(dirname(inputPath), `${name}.artifacts`);
+}
+
+export function hashSource(source: string): string {
+  return createHash("sha256").update(source).digest("hex");
+}
 
 /** Numeric code order ("002" < "100" < "1000"); parseInt handles the p/b suffixes ("010p" → 10).
  *  localeCompare would misorder 4-digit codes ("1000" < "999") — that IS the bug this file fixes. */
@@ -48,8 +57,8 @@ export class State {
     return this.global;
   }
 
-  constructor(cwd: string) {
-    this.dir = resolve(cwd, STATE_DIR);
+  constructor(inputPath: string) {
+    this.dir = artifactDir(inputPath);
     mkdirSync(this.dir, { recursive: true });
     const path = resolve(this.dir, "state.json");
     this.global = existsSync(path)
@@ -69,8 +78,9 @@ export class State {
     writeFileSync(resolve(this.dir, "state.json"), JSON.stringify(this.global, null, 2));
   }
 
-  setInputFile(name: string) {
+  setInputFile(name: string, sourceHash: string) {
     this.global.inputFile = name;
+    this.global.sourceHash = sourceHash;
     this.flushGlobal();
   }
 

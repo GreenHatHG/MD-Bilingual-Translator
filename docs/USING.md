@@ -38,7 +38,9 @@ npx tsx src/cli.ts split input.md
 ```
 
 Stdout is a compact block summary (codes + sentence counts); add `--full`
-to include the sentences themselves.
+to include the sentences themselves. State, article terms, and translations
+live in `<article>.artifacts/` next to the input. Re-running `split` preserves
+them. If the source hash changed, `split` exits 1 without modifying them.
 
 ### 2. terms — agree on keep-in-English words (fast, before doubao)
 
@@ -65,7 +67,7 @@ npx tsx src/cli.ts terms input.md article-terms.json
 ```
 
 - On success the CLI writes the confirmed article list to
-  `artifacts/terms.json`; arbitration enforces the union of that list
+  `<article>.artifacts/terms.json`; arbitration enforces the union of that list
   and the global `terms.json`. You never write either file.
 - `terms.json` (global) is maintained across articles. Reuse it next
   time, and add new confirmed words to it — the list gets better with
@@ -100,7 +102,7 @@ npx tsx src/cli.ts arbitrate next input.md [--batch N]
   Doubao refs (they bloat stdout past pi's output guard). Print them with
   `arbitrate refs <input.md> <code...>` for the batch codes: one entry per
   sentence with the source text, the raw translation, and the explanation.
-  (Reading `artifacts/state.json` directly by guessed offset is fragile —
+  (Reading `<article>.artifacts/state.json` directly by guessed offset is fragile —
   use this command.) Each entry gives the source text, then the
   explanation, then the raw translation — read in that order.
 - For each sentence in the payload: compose the translation of `text`
@@ -109,13 +111,13 @@ npx tsx src/cli.ts arbitrate next input.md [--batch N]
   do not merge, split, or move content between ids.
 - Submit exactly the batch you received, as
   `{"<code>": {"<sentenceId>": {"text": "…", "ack": "…"}}}`.
-  **Tool mode (preferred): pass this object as `payloadJson` to
-  `arbitrate_submit`** — it writes the payload file itself, so you never
+  **Tool mode (preferred): pass `inputMd` and this object as `payloadJson`
+  to `arbitrate_submit`** — it writes the payload file itself, so you never
   need file-write access. Shell mode (alternative): write the payload to
   a file, then run:
 
 ```bash
-npx tsx src/cli.ts arbitrate submit <payload.json>
+npx tsx src/cli.ts arbitrate submit <input.md> <payload.json>
 ```
 
 - Exit 0 = merged; the output's `next` field says what to run.
@@ -125,7 +127,7 @@ npx tsx src/cli.ts arbitrate submit <payload.json>
   `--merge`:
 
 ```bash
-npx tsx src/cli.ts arbitrate submit <fixed.json> --merge
+npx tsx src/cli.ts arbitrate submit <input.md> <fixed.json> --merge
 ```
 
   With `--merge` the ids must be a subset of the batch; the CLI
@@ -192,7 +194,7 @@ unsourced word, per sentence.
 ### 5. collect — assemble the bilingual file
 
 ```bash
-npx tsx src/cli.ts collect input.md translations.json
+npx tsx src/cli.ts collect input.md  # defaults to <article>.artifacts/translations.json
 ```
 
 ### 6. verify — completeness check

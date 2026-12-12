@@ -3,36 +3,40 @@
  * Human-readable logs go to stderr. Doubao unavailable → hard error exit (no fallback).
  *
  *   chunk   <input.md>                        chunk only, output block list
- *   split   <input.md> [--full]                  chunk + sentence split, persisted (deletes stale translations.json);
+ *   split   <input.md> [--full]                  chunk + sentence split, persisted per article (idempotent);
  *                                                stdout is a compact summary unless --full
  *   doubao  <input.md> [<codes>|-a]           fetch Doubao refs; -a/omitted = all translatable blocks
  *   terms   <input.md> <article-terms.json>  validate the user-confirmed list for THIS article
- *                                          (strict: unknown words → exit 2; global terms.json auto-loaded, exempt; writes artifacts/terms.json)
- *   arbitrate next <input.md> [--batch N]      print next batch to arbitrate (source + ack fingerprints; refs stay in artifacts/state.json); CLI picks the batch
+ *                                          (strict: unknown words → exit 2; global terms.json auto-loaded, exempt)
+ *   arbitrate next <input.md> [--batch N]      print next batch to arbitrate (source + ack fingerprints); CLI picks the batch
  *   arbitrate refs <input.md> <code...>        print stored Doubao refs (source + translation + explanation per sentence) for the given codes
- *   arbitrate submit <payload.json> [--merge]  validate a payload batch and merge into translations.json (CLI-exclusive writer);
- *                                              with --merge, submit only the rejected sentences to fix (ids must be a subset of the batch)
- *   collect <input.md> <translations.json>   assemble the bilingual file atomically (translations.json is maintained by arbitrate)
+ *   arbitrate submit <input.md> <payload.json> [--merge]
+ *                                             validate a payload and merge into this article's translations.json;
+ *                                             with --merge, submit only rejected sentences (ids must be a batch subset)
+ *   collect <input.md> [translations.json]   assemble the bilingual file atomically (default: per-article translations.json)
  *   verify  <input.md> [output.md] [translations.json]  completeness check of the output, JSON report
  *
  * Workflow: split → terms (propose list, user confirms) → doubao -a (serial, resumable)
  * → arbitrate next/submit loop (CLI picks batches, validates, exclusively writes
  * translations.json) → collect → verify; on failure fix per report and re-run collect.
  */
-import { readFileSync, writeFileSync, renameSync, existsSync, unlinkSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from "node:fs";
 import { resolve, dirname, basename, relative } from "node:path";
 import { loadConfig } from "./env.js";
 import { splitIntoChunks, type Chunk } from "./markdown.js";
 import { splitBlockIntoSentences } from "./sentence.js";
 import { createDoubao } from "./doubao.js";
 import { createTerms, pattern } from "./terms.js";
-import { State, type BlockState } from "./state.js";
+import { State, artifactDir, hashSource, type BlockState } from "./state.js";
 import { Terms } from "./terms.js";
 import { ackOf, validateBlock, blockDone, hasLinkSyntax, type Submission } from "./arbitrate.js";
 
 const cwd = process.cwd();
 const cmd = process.argv[2];
-const TRANSLATIONS_PATH = resolve(cwd, "translations.json");
+
+function artifactFile(inputPath: string, name: string): string {
+  return resolve(artifactDir(inputPath), name);
+}
 
 function die(msg: string): never {
   console.error(msg);
@@ -66,21 +70,10 @@ function remainingCount(chunks: Chunk[], state: State, translations: Record<stri
   }).length;
 }
 
-/** submit uses this: reads the input path from state.json (agent need not pass input) */
-function readInputState(): { path: string; source: string } {
-  const state = new State(cwd);
-  const name = state.all.inputFile;
-  if (!name) die("state.json has no inputFile; run split first");
-  // State written before the relative-path fix stored a bare filename; fall back to it.
-  const resolved = resolve(cwd, name);
-  if (existsSync(resolved)) return readInput(resolved);
-  return readInput(name);
-}
-
-/** Terms for arbitration: global terms.json + confirmed article list (artifacts/terms.json) */
-function unionTerms(): string[] {
+/** Terms for arbitration: global terms.json + this article's confirmed list. */
+function unionTerms(inputPath: string): string[] {
   const global = createTerms(resolve(cwd, "terms.json"));
-  const article = createTerms(resolve(cwd, "artifacts/terms.json"));
+  const article = createTerms(artifactFile(inputPath, "terms.json"));
   return [...new Set([...global.load(), ...article.load()].filter((t) => t.trim()))];
 }
 
@@ -93,17 +86,15 @@ if (cmd === "chunk") {
 
 // ---------- split ----------
 if (cmd === "split") {
-  const { path } = readInput(process.argv[3]);
+  const { path, source } = readInput(process.argv[3]);
   const chunks = chunksOf(path);
-  const state = new State(cwd);
-  // Store cwd-relative so later steps (e.g. arbitrate submit from the repo root) can re-resolve it.
-  state.setInputFile(relative(cwd, path) || basename(path));
-  // New article run: clear last run's finals so stale translations can never be reused.
-  // Also clear the previous article's confirmed list; the new list is written at terms.
-  // Deleted automatically — the agent never manages these files' lifecycle.
-  if (existsSync(TRANSLATIONS_PATH)) unlinkSync(TRANSLATIONS_PATH);
-  const ARTICLE_TERMS = resolve(cwd, "artifacts/terms.json");
-  if (existsSync(ARTICLE_TERMS)) unlinkSync(ARTICLE_TERMS);
+  const sourceHash = hashSource(source);
+  const state = new State(path);
+  if (state.all.sourceHash && state.all.sourceHash !== sourceHash) {
+    die(`Source file changed since split: ${path}. Artifacts were left untouched; use a new article path or manually move/remove ${artifactDir(path)}.`);
+  }
+  // Store cwd-relative for diagnostics; all artifact paths come from the input path.
+  state.setInputFile(relative(cwd, path) || basename(path), sourceHash);
   const blocks: Array<{ code: string; kind: string; sentenceCount: number; sentences?: Array<{ id: number; text: string }> }> = [];
   const full = process.argv.slice(3).includes("--full");
   for (const c of chunks) {
@@ -115,7 +106,7 @@ if (cmd === "split") {
   out({
     inputFile: basename(path),
     blocks,
-    note: "Sentences saved to artifacts/state.json; stdout omits them unless --full. code without suffix = translatable; p = passthrough (do not translate); b = blank lines (ignore). Sentence ids start at 1 and are continuous. Later steps refer to blocks by code. Next: terms",
+    note: `Sentences saved to ${artifactFile(path, "state.json")}; existing refs, terms, and translations are preserved. stdout omits sentences unless --full. Next: terms`,
   });
   process.exit(0);
 }
@@ -124,7 +115,7 @@ if (cmd === "split") {
 if (cmd === "doubao") {
   const { path } = readInput(process.argv[3]);
   const rest = process.argv.slice(4);
-  const state0 = new State(cwd);
+  const state0 = new State(path);
   const allCodes = state0.all.blocks.map((b) => b.code).filter((c) => state0.getBlock(c)?.sentences?.length);
   let codes: string[];
   if (rest.length === 0 || rest[0] === "-a") {
@@ -138,7 +129,7 @@ if (cmd === "doubao") {
   if (!(await doubao.health())) {
     die(`Doubao service unavailable (${config.doubaoBaseUrl}). Prerequisite: ./start_doubao.sh then node lib/doubao_server.js`);
   }
-  const state = new State(cwd);
+  const state = new State(path);
   const failed: string[] = [];
   // Overall progress across every selected block, stamped on each line so a
   // single line always tells the whole story (scrolling logs keep one line).
@@ -196,7 +187,7 @@ if (cmd === "doubao") {
 
 // ---------- terms ----------
 if (cmd === "terms") {
-  const { source } = readInput(process.argv[3]);
+  const { path, source } = readInput(process.argv[3]);
   const fileArg = process.argv[4];
   if (!fileArg) die("Missing <article-terms.json> argument (JSON string array of the user-confirmed list for THIS article)");
   const terms = createTerms(resolve(cwd, fileArg));
@@ -212,8 +203,9 @@ if (cmd === "terms") {
     process.exit(2);
   }
   // Confirmed article list persisted for arbitrate (union with global terms.json); CLI-exclusive writer.
-  mkdirSync(resolve(cwd, "artifacts"), { recursive: true });
-  createTerms(resolve(cwd, "artifacts/terms.json")).save(list);
+  const articleTerms = artifactFile(path, "terms.json");
+  mkdirSync(artifactDir(path), { recursive: true });
+  createTerms(articleTerms).save(list);
   const { hits: globalHits } = terms.check(globalList, source);
   out({
     ok: true,
@@ -222,7 +214,7 @@ if (cmd === "terms") {
     globalCount: globalList.length,
     hits,
     globalHits,
-    savedTo: "artifacts/terms.json",
+    savedTo: articleTerms,
     note: "Article terms confirmed. Next: doubao",
   });
   process.exit(0);
@@ -240,17 +232,18 @@ if (cmd === "arbitrate") {
     if (batch > 10) die("--batch cap is 10 (quality degrades past that; see USING.md step 4)");
 
     const chunks = chunksOf(path).filter((c) => c.kind !== "passthrough");
-    const state = new State(cwd);
+    const state = new State(path);
+    const translationsPath = artifactFile(path, "translations.json");
     let translations0: Record<string, Record<string, string>>;
     try {
-      translations0 = existsSync(TRANSLATIONS_PATH)
-        ? (JSON.parse(readFileSync(TRANSLATIONS_PATH, "utf8")) as Record<string, Record<string, string>>)
+      translations0 = existsSync(translationsPath)
+        ? (JSON.parse(readFileSync(translationsPath, "utf8")) as Record<string, Record<string, string>>)
         : {};
     } catch (err) {
       die(`translations.json is not valid JSON (it is maintained by arbitrate submit): ${err instanceof Error ? err.message : err}`);
     }
     const translations = translations0!;
-    const termsList = unionTerms();
+    const termsList = unionTerms(path);
     const termRe = termsList.length > 0 ? patternOf(termsList) : null;
 
     const picked: string[] = [];
@@ -289,7 +282,8 @@ if (cmd === "arbitrate") {
   }
 
   if (sub === "submit") {
-    const fileArg = process.argv[4];
+    const { path } = readInput(process.argv[4]);
+    const fileArg = process.argv[5];
     if (!fileArg) die("Missing <payload.json> argument");
     const merge = process.argv.includes("--merge");
     let submission: Submission;
@@ -298,17 +292,17 @@ if (cmd === "arbitrate") {
     } catch (err) {
       die(`Payload is not valid JSON: ${err instanceof Error ? err.message : err}`);
     }
-    const { path } = readInputState();
-    const state = new State(cwd);
+    const state = new State(path);
+    const translationsPath = artifactFile(path, "translations.json");
     let translations: Record<string, Record<string, string>>;
     try {
-      translations = existsSync(TRANSLATIONS_PATH)
-        ? (JSON.parse(readFileSync(TRANSLATIONS_PATH, "utf8")) as Record<string, Record<string, string>>)
+      translations = existsSync(translationsPath)
+        ? (JSON.parse(readFileSync(translationsPath, "utf8")) as Record<string, Record<string, string>>)
         : {};
     } catch (err) {
       die(`translations.json is not valid JSON (it is maintained by arbitrate submit): ${err instanceof Error ? err.message : err}`);
     }
-    const termsList = unionTerms();
+    const termsList = unionTerms(path);
     const chunks = chunksOf(path).filter((c) => c.kind !== "passthrough");
     const termRe = termsList.length > 0 ? patternOf(termsList) : null;
 
@@ -338,7 +332,7 @@ if (cmd === "arbitrate") {
       translations[code] = { ...translations[code] };
       for (const [id, sub2] of Object.entries(sentMap)) translations[code][id] = sub2.text;
     }
-    writeFileSync(TRANSLATIONS_PATH, JSON.stringify(translations, null, 2) + "\n");
+    writeFileSync(translationsPath, JSON.stringify(translations, null, 2) + "\n");
     const total = chunks.filter((c) => state.getBlock(c.code)?.sentences?.length).length;
     const done = total - remainingCount(chunks, state, translations);
     out({ ok: true, merged: Object.keys(submission), blocksDone: done, blocksTotal: total, next: done >= total ? "collect" : "arbitrate next" });
@@ -349,7 +343,7 @@ if (cmd === "arbitrate") {
     const { path } = readInput(process.argv[4]);
     const codes = process.argv.slice(5);
     if (codes.length === 0) die("Usage: arbitrate refs <input.md> <code...> — pass at least one block code");
-    const state = new State(cwd);
+    const state = new State(path);
     const blocks: Array<Record<string, unknown>> = [];
     const missing: string[] = [];
     for (const code of codes) {
@@ -381,16 +375,16 @@ if (cmd === "arbitrate") {
     process.exit(0);
   }
 
-  die("Usage: arbitrate next <input.md> [--batch N] | arbitrate refs <input.md> <code...> | arbitrate submit <payload.json> [--merge]");
+  die("Usage: arbitrate next <input.md> [--batch N] | arbitrate refs <input.md> <code...> | arbitrate submit <input.md> <payload.json> [--merge]");
 }
 
 // ---------- collect ----------
 if (cmd === "collect") {
   const { path } = readInput(process.argv[3]);
   const translationsArg = process.argv[4];
-  if (!translationsArg) die("Missing <translations.json> argument ({blockCode: {sentenceId: translation}})");
-  const given = JSON.parse(readFileSync(resolve(cwd, translationsArg), "utf8")) as Record<string, Record<string, string>>;
-  const state = new State(cwd);
+  const translationsPath = translationsArg ? resolve(cwd, translationsArg) : artifactFile(path, "translations.json");
+  const given = JSON.parse(readFileSync(translationsPath, "utf8")) as Record<string, Record<string, string>>;
+  const state = new State(path);
   const chunks = chunksOf(path);
   const missing: Array<{ code: string; sentenceId: number }> = [];
 
@@ -456,10 +450,10 @@ if (cmd === "verify") {
 
   const output = readFileSync(outputPath, "utf8");
   const chunks = chunksOf(path);
-  const state = new State(cwd);
+  const state = new State(path);
   // Translations are checked from translations.json (state never holds finals)
-  const trFile = process.argv[5] ?? "translations.json";
-  const trPath = resolve(cwd, trFile);
+  const trFile = process.argv[5];
+  const trPath = trFile ? resolve(cwd, trFile) : artifactFile(path, "translations.json");
   if (!existsSync(trPath)) die(`Translations file not found: ${trPath}`);
   let outputTranslations: Record<string, Record<string, string>>;
   try {

@@ -29,12 +29,16 @@ function readJson(relPath: string): unknown | null {
   }
 }
 
+function artifactFile(inputMd: string, name: string): string {
+  const dir = basename(inputMd).replace(/\.md$/i, "") + ".artifacts";
+  return resolve(dirname(inputMd), dir, name);
+}
+
 const CLI = ["npx", "tsx", "src/cli.ts"] as const;
 const TIMEOUT_MS = 60 * 60 * 1000; // Doubao calls can take minutes per sentence
 
-// Terms gate: doubao/arbitrate_next refuse until terms_set succeeded this session.
-// The confirm dialog inside terms_set is the human checkpoint; the gate closes the skip path.
-const gate = { termsConfirmed: false };
+// Terms confirmation belongs to one article, not the whole session.
+const confirmedTerms = new Set<string>();
 
 /** Check input file exists and is .md, relative to the project root, before any CLI call. */
 function checkInput(inputMd: string): string | null {
@@ -78,13 +82,15 @@ async function postCheck(
   output: string,
 ): Promise<string | null> {
   if (tool === "split") {
-    const state = readJson("artifacts/state.json") as { inputFile?: string } | null;
-    if (!state?.inputFile) return "post-check failed: split ran ok but artifacts/state.json has no inputFile";
+    const statePath = artifactFile(args[1]!, "state.json");
+    const state = readJson(statePath) as { inputFile?: string } | null;
+    if (!state?.inputFile) return `post-check failed: split ran ok but ${statePath} has no inputFile`;
     return null;
   }
   if (tool === "terms_set") {
-    const saved = readJson("artifacts/terms.json") as unknown;
-    if (!Array.isArray(saved)) return "post-check failed: terms ran ok but artifacts/terms.json is not a list";
+    const termsPath = artifactFile(args[1]!, "terms.json");
+    const saved = readJson(termsPath) as unknown;
+    if (!Array.isArray(saved)) return `post-check failed: terms ran ok but ${termsPath} is not a list`;
     return null;
   }
   if (tool === "doubao") {
@@ -99,8 +105,9 @@ async function postCheck(
   }
   if (tool === "arbitrate_submit") {
     // The merge is the side effect; re-derive progress from translations.json.
-    const tr = readJson("translations.json") as Record<string, unknown> | null;
-    if (!tr || typeof tr !== "object") return "post-check failed: submit ran ok but translations.json is missing or not an object";
+    const translationsPath = artifactFile(args[2]!, "translations.json");
+    const tr = readJson(translationsPath) as Record<string, unknown> | null;
+    if (!tr || typeof tr !== "object") return `post-check failed: submit ran ok but ${translationsPath} is missing or not an object`;
     return null;
   }
   if (tool === "collect") {
@@ -275,7 +282,7 @@ export default function translateExtension(pi: ExtensionAPI) {
 
   simpleTool(
     "split",
-    "Step 1: chunk the Markdown source and split sentences. Persists to artifacts/state.json (and clears stale translations.json). Run this first for a new article.",
+    "Step 1: chunk the Markdown source and split sentences. Persists beside the article in <article>.artifacts/state.json. Re-running preserves refs, terms, and translations; changed source is refused.",
     { inputMd: Type.String({ description: "Path to the source article, relative to the project root" }) },
     (p) => ["split", p.inputMd],
   );
@@ -284,12 +291,10 @@ export default function translateExtension(pi: ExtensionAPI) {
     "collect",
     "Step 5: assemble the bilingual output file (only after every block is finalized). Refuses partial input.",
     { inputMd: Type.String({ description: "Path to the source article, relative to the project root" }) },
-    (p) => ["collect", p.inputMd, "translations.json"],
+    (p) => ["collect", p.inputMd],
   );
 
-  // verify's CLI signature is <input.md> [output.md] [translations.json] — passing
-  // translations.json here would land in the output slot and get resolved next to the
-  // source file. CLI defaults already match collect's output path and root translations.json.
+  // CLI defaults select the bilingual output and translations beside this article.
   simpleTool(
     "verify",
     "Step 6: completeness check of the bilingual output. Problems come back as a JSON report — fix and re-run collect.",
@@ -341,7 +346,7 @@ export default function translateExtension(pi: ExtensionAPI) {
         fs.writeFileSync(file, JSON.stringify(p.terms, null, 2));
         const r = await runCli(pi, ["terms", p.inputMd, file], signal);
         if (r.rejected) return result(r.output, true);
-        const postErr = await postCheck(pi, "terms_set", [], r.output);
+        const postErr = await postCheck(pi, "terms_set", ["terms", p.inputMd, file], r.output);
         if (postErr) return result(postErr, true);
         if (p.persist?.length) {
           // User-confirmed additions to the global list; merge without duplicates.
@@ -351,7 +356,7 @@ export default function translateExtension(pi: ExtensionAPI) {
             : [];
           fs.writeFileSync(globalPath, JSON.stringify([...new Set([...existing, ...p.persist])], null, 2) + "\n");
         }
-        gate.termsConfirmed = true;
+        confirmedTerms.add(p.inputMd);
         return result(r.output, false);
       } catch (err) {
         return result(`tool terms_set crashed: ${err instanceof Error ? err.message : String(err)}`, true);
@@ -383,7 +388,7 @@ export default function translateExtension(pi: ExtensionAPI) {
       const p = params as { inputMd: string };
       const preErr = checkInput(p.inputMd);
       if (preErr) return result(`doubao — pre-call check: ${preErr}`, true);
-      if (!gate.termsConfirmed) return result(gateRefused(), true);
+      if (!confirmedTerms.has(p.inputMd)) return result(gateRefused(), true);
       try {
         onUpdate?.({ content: [{ type: "text", text: "Fetching Doubao references (serial; can take many minutes)…" }], details: {} });
         const progress = new DoubaoProgress();
@@ -426,7 +431,7 @@ export default function translateExtension(pi: ExtensionAPI) {
       const p = params as { inputMd: string; batch?: number };
       const preErr = checkInput(p.inputMd);
       if (preErr) return result(`arbitrate_next — pre-call check: ${preErr}`, true);
-      if (!gate.termsConfirmed) return result(gateRefused(), true);
+      if (!confirmedTerms.has(p.inputMd)) return result(gateRefused(), true);
       if (p.batch !== undefined && (!Number.isInteger(p.batch) || p.batch < 1 || p.batch > 10))
         return result("arbitrate_next — pre-call check: batch must be an integer 1-10", true);
       try {
@@ -445,7 +450,7 @@ export default function translateExtension(pi: ExtensionAPI) {
     name: "arbitrate_refs",
     label: "arbitrate_refs",
     description:
-      "Step 4 helper: print the stored Doubao references for the given block codes — per sentence: source text, then explanation, then raw translation (read the explanation first; it is the meaning-level word pool you compose from). Call this with the batch codes from arbitrate_next instead of reading artifacts/state.json. Codes not found come back in the missing list; sentences without refs come back in the block's missingRefs.",
+      "Step 4 helper: print the stored Doubao references for the given block codes — per sentence: source text, then explanation, then raw translation (read the explanation first; it is the meaning-level word pool you compose from). Call this with the batch codes from arbitrate_next instead of reading the article's state.json. Codes not found come back in the missing list; sentences without refs come back in the block's missingRefs.",
     parameters: Type.Object({
       inputMd: Type.String({ description: "Path to the source article, relative to the project root" }),
       codes: Type.Array(Type.String(), { description: 'Block codes from the current arbitrate_next batch, e.g. ["000", "002", "004"]' }),
@@ -454,7 +459,7 @@ export default function translateExtension(pi: ExtensionAPI) {
       const p = params as { inputMd: string; codes: string[] };
       const preErr = checkInput(p.inputMd);
       if (preErr) return result(`arbitrate_refs — pre-call check: ${preErr}`, true);
-      if (!gate.termsConfirmed) return result(gateRefused(), true);
+      if (!confirmedTerms.has(p.inputMd)) return result(gateRefused(), true);
       try {
         if (p.codes.length === 0) return result("Pass at least one block code from the current arbitrate_next batch.", true);
         const r = await runCli(pi, ["arbitrate", "refs", p.inputMd, ...p.codes], signal);
@@ -470,16 +475,20 @@ export default function translateExtension(pi: ExtensionAPI) {
     name: "arbitrate_submit",
     label: "arbitrate_submit",
     description:
-      'Step 4b: submit one batch of translations for validation and merge into translations.json. payloadJson shape: {"<code>": {"<sentenceId>": {"text": "…", "ack": "…"}}}. Rejections (ack mismatch, term violations, placeholder mismatch, unsourced words) come back as a per-sentence problems list. Default = full-batch exact submit (every sentence of the batch). With merge:true, submit only the rejected sentences to fix (ids must be a subset of the batch); the rest of the block is kept as-is — use this after a rejection to avoid resending the whole batch.',
+      'Step 4b: submit one batch for this article and merge into its translations.json. payloadJson shape: {"<code>": {"<sentenceId>": {"text": "…", "ack": "…"}}}. Rejections (ack mismatch, term violations, placeholder mismatch, unsourced words) come back as a per-sentence problems list. Default = full-batch exact submit (every sentence of the batch). With merge:true, submit only the rejected sentences to fix (ids must be a subset of the batch); the rest of the block is kept as-is — use this after a rejection to avoid resending the whole batch.',
     parameters: Type.Object({
+      inputMd: Type.String({ description: "Path to the source article, relative to the project root" }),
       payloadJson: Type.String({ description: 'The batch payload as a JSON string: {"<code>": {"<sentenceId>": {"text", "ack"}}}' }),
       merge: Type.Optional(Type.Boolean({ description: "Merge mode: submit only the rejected sentences to fix (ids must be a subset of the batch). Use after a rejection; default false = full-batch exact submit." })),
     }),
     async execute(_toolCallId, params, signal) {
+      const p = params as { inputMd: string; payloadJson: string; merge?: boolean };
+      const preErr = checkInput(p.inputMd);
+      if (preErr) return result(`arbitrate_submit — pre-call check: ${preErr}`, true);
       // Pre-call check: parse the payload here so a bad one never reaches the CLI.
       let submission: unknown;
       try {
-        submission = JSON.parse((params as { payloadJson: string }).payloadJson);
+        submission = JSON.parse(p.payloadJson);
       } catch (err) {
         // Nothing was merged; the model can fix the JSON and retry.
         return result(
@@ -495,8 +504,8 @@ export default function translateExtension(pi: ExtensionAPI) {
         const path = await import("node:path");
         const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "arbitrate-")), "payload.json");
         fs.writeFileSync(file, JSON.stringify(submission, null, 2));
-        const args = ["arbitrate", "submit", file];
-        if ((params as { merge?: boolean }).merge) args.push("--merge");
+        const args = ["arbitrate", "submit", p.inputMd, file];
+        if (p.merge) args.push("--merge");
         const r = await runCli(pi, args, signal);
         if (r.rejected) return result(r.output, true);
         const postErr = await postCheck(pi, "arbitrate_submit", args, r.output);
