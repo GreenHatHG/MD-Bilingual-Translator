@@ -70,6 +70,16 @@ function remainingCount(chunks: Chunk[], state: State, translations: Record<stri
   }).length;
 }
 
+/** Translations of headings echo the source marker ("## 工具调用是文本"). Joined
+ *  inline that leaves two markers on the line, so drop them from the Chinese side. */
+function stripHeadingMarkers(text: string): string {
+  return text
+    .split("\n")
+    .map((l) => l.replace(/^[ \t]*#{1,6}[ \t]+/, "").replace(/[ \t]+#{1,6}[ \t]*$/, "").trim())
+    .join("\n")
+    .trim();
+}
+
 /** Terms for arbitration: global terms.json + this article's confirmed list. */
 function unionTerms(inputPath: string): string[] {
   const global = createTerms(resolve(cwd, "terms.json"));
@@ -421,11 +431,12 @@ if (cmd === "collect") {
     // blank lines — the gap chunk after it provides the line break + spacing.
     // Setext headings ("Title" + "==") and multi-line translations can't join
     // inline without breaking the marker line, so they fall back to block form.
-    const atxSingle = c.kind === "heading" && /^#{1,6} /.test(c.raw) && !translationBlock.includes("\n");
+    const zh = c.kind === "heading" ? stripHeadingMarkers(translationBlock) : translationBlock;
+    const atxSingle = c.kind === "heading" && /^#{1,6} /.test(c.raw) && !zh.includes("\n") && zh !== "";
     if (atxSingle) {
-      outParts.push(`${c.raw.replace(/[ \t]+$/, "")} ${translationBlock.trim()}`);
-    } else {
-      outParts.push(c.raw, "\n\n", translationBlock);
+      outParts.push(`${c.raw.replace(/[ \t]+$/, "")} ${zh}`);
+    } else if (c.kind !== "heading" || zh !== "") {
+      outParts.push(c.raw, "\n\n", zh);
     }
   }
   if (!outParts.at(-1)?.endsWith("\n")) outParts.push("\n");

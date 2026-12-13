@@ -46,6 +46,20 @@ test("headings put the translation on the same line after the English", () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("translations that echo the heading marker do not double it up", () => {
+  const dir = setup(
+    "# Things Change\n\nSome intro paragraph here.\n\n## Deep Dive\n\nFinal paragraph.\n",
+    { "000": { "1": "# 世事会变" }, "002": { "1": "这里是引言段落。" }, "004": { "1": "## 深度探究 #" }, "006": { "1": "最后的段落。" } },
+  );
+  const r = runCli(dir, ["collect", "in.md", "translations.json"]);
+  assert.equal(r.code, 0, r.stderr);
+  const out = outputOf(dir);
+  assert.match(out, /^# Things Change 世事会变\n/m);
+  assert.match(out, /^## Deep Dive 深度探究\n/m);
+  assert.doesNotMatch(out, /Change #|Dive #/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("paragraphs and lists keep the translation as a separate block", () => {
   const dir = setup(
     "## Deep Dive\n\n- item one\n- item two\n",
