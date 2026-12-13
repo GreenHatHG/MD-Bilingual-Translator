@@ -60,6 +60,34 @@ test("translations that echo the heading marker do not double it up", () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("heading source keeps its trailing spaces so verify still passes", () => {
+  const dir = setup(
+    "## Trail   \n\nSome body paragraph here.\n",
+    { "000": { "1": "尾随空格" }, "002": { "1": "这里是正文段落。" } },
+  );
+  const r = runCli(dir, ["collect", "in.md", "translations.json"]);
+  assert.equal(r.code, 0, r.stderr);
+  const out = outputOf(dir);
+  assert.match(out, /^## Trail[ \t]+尾随空格$/m);
+  assert.ok(out.includes("## Trail   "), "source heading must keep its trailing spaces byte-for-byte");
+  const v = runCli(dir, ["verify", "in.md", "in.bilingual.md", "translations.json"]);
+  assert.equal(v.code, 0, v.stdout + v.stderr);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("a heading translated as only markers fails instead of dropping the heading", () => {
+  for (const junk of ["#", "## \n ##"]) {
+    const dir = setup(
+      "# Title\n\nSome body paragraph here.\n",
+      { "000": { "1": junk }, "002": { "1": "这里是正文段落。" } },
+    );
+    const r = runCli(dir, ["collect", "in.md", "translations.json"]);
+    assert.equal(r.code, 1, `translation ${JSON.stringify(junk)}: expected refusal, got exit 0\n${r.stdout}`);
+    assert.match(r.stderr, /Block 000: the heading translation carries no text, only markers/);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("paragraphs and lists keep the translation as a separate block", () => {
   const dir = setup(
     "## Deep Dive\n\n- item one\n- item two\n",

@@ -432,10 +432,15 @@ if (cmd === "collect") {
     // Setext headings ("Title" + "==") and multi-line translations can't join
     // inline without breaking the marker line, so they fall back to block form.
     const zh = c.kind === "heading" ? stripHeadingMarkers(translationBlock) : translationBlock;
-    const atxSingle = c.kind === "heading" && /^#{1,6} /.test(c.raw) && !zh.includes("\n") && zh !== "";
+    if (c.kind === "heading" && !zh.replace(/#/g, "").trim()) {
+      die(`Block ${c.code}: the heading translation carries no text, only markers — re-arbitrate that sentence`);
+    }
+    const atxSingle = c.kind === "heading" && /^#{1,6} /.test(c.raw) && !zh.includes("\n");
     if (atxSingle) {
-      outParts.push(`${c.raw.replace(/[ \t]+$/, "")} ${zh}`);
-    } else if (c.kind !== "heading" || zh !== "") {
+      // Push c.raw untouched: verify() requires output.includes(c.raw), and a
+      // right-trim here made it report a correct heading as "missing".
+      outParts.push(`${c.raw} ${zh}`);
+    } else {
       outParts.push(c.raw, "\n\n", zh);
     }
   }
